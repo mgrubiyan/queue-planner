@@ -11,7 +11,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
 # Отдельный пользователь без прав root; instance/ -- для файла БД SQLite.
-RUN useradd --system --uid 10001 app \
+# Домашняя папка нужна gunicorn 27 для служебного сокета.
+RUN useradd --system --uid 10001 --create-home app \
     && mkdir -p instance && chown app:app instance
 USER app
 
