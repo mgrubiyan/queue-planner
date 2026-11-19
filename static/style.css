@@ -12,8 +12,11 @@
   --good-bg: #e6f4ec;
   --bad: #b03a2e;
   --bad-bg: #fbeaea;
+  --warn: #7a5200;
   --warn-bg: #fff4dc;
   --radius: 8px;
+  /* Резкое ease-out: движение начинается сразу, отклик ощущается быстрым */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 * { box-sizing: border-box; }
@@ -44,7 +47,10 @@ h2 { font-size: 1.25rem; margin: 2rem 0 0.8rem; }
   padding: 6px 12px; border-radius: var(--radius);
   color: var(--muted); text-decoration: none;
 }
-.nav a:hover, .nav a.active { background: var(--bg); color: var(--text); }
+.nav a.active { background: var(--bg); color: var(--text); }
+@media (hover: hover) and (pointer: fine) {
+  .nav a:hover { background: var(--bg); color: var(--text); }
+}
 
 .footer { color: var(--muted); font-size: 0.85rem; padding: 32px 16px; }
 .muted { color: var(--muted); }
@@ -56,19 +62,44 @@ h2 { font-size: 1.25rem; margin: 2rem 0 0.8rem; }
   display: inline-block; padding: 8px 16px; border-radius: var(--radius);
   border: 1px solid var(--border); background: var(--surface);
   color: var(--text); font: inherit; text-decoration: none; cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 150ms ease, border-color 150ms ease,
+              transform 160ms var(--ease-out);
 }
-.btn:hover { border-color: var(--muted); }
+/* Лёгкое «вдавливание» при нажатии: интерфейс сразу отвечает на клик */
+.btn:active { transform: scale(0.97); }
+.btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .btn--primary { background: var(--primary); border-color: var(--primary); color: #fff; }
-.btn--primary:hover { background: var(--primary-dark); }
 .btn--danger { color: var(--bad); }
-.btn--danger:hover { border-color: var(--bad); }
+/* hover только для мыши: на телефоне он «залипает» после касания */
+@media (hover: hover) and (pointer: fine) {
+  .btn:hover { border-color: var(--muted); }
+  .btn--primary:hover { background: var(--primary-dark); border-color: var(--primary-dark); }
+  .btn--danger:hover { border-color: var(--bad); }
+}
+
+/* Форма отправлена, сервер считает (см. static/busy.js) */
+.is-busy [type=submit] { cursor: progress; opacity: 0.8; }
+.is-busy [type=submit]:active { transform: none; }
+.is-busy button[type=submit]::before {
+  content: ""; display: inline-block; width: 0.8em; height: 0.8em;
+  margin-right: 8px; vertical-align: -0.08em;
+  border: 2px solid currentColor; border-right-color: transparent;
+  border-radius: 50%; animation: spin 0.6s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .btn { transition: background-color 150ms ease, border-color 150ms ease; }
+  .btn:active { transform: none; }
+  .is-busy button[type=submit]::before { animation-duration: 2s; }
+}
 
 /* Уведомления */
 .flash, .verdict {
   padding: 10px 14px; border-radius: var(--radius); margin: 12px 0;
 }
 .flash--success, .verdict--ok { background: var(--good-bg); color: var(--good); }
-.flash--warning { background: var(--warn-bg); }
+.flash--warning { background: var(--warn-bg); color: var(--warn); }
 .verdict--bad { background: var(--bad-bg); color: var(--bad); }
 
 /* Главная */
@@ -98,26 +129,33 @@ h2 { font-size: 1.25rem; margin: 2rem 0 0.8rem; }
   display: flex; justify-content: space-between; align-items: flex-start;
   gap: 16px; flex-wrap: wrap;
 }
-.page-head .actions { margin-top: 1.2rem; }
+.page-head { row-gap: 0; }
+.page-head p { margin-bottom: 0; }
+.page-head .actions { margin: 1.2rem 0 0.4rem; }
 
-/* Таблицы */
+/* Таблицы. border-collapse: separate -- иначе скругление углов
+   не работает; рамки между строками рисуются у ячеек. */
 .table-wrap { overflow-x: auto; }
 .table {
-  width: 100%; border-collapse: collapse; background: var(--surface);
+  width: 100%; border-collapse: separate; border-spacing: 0;
+  background: var(--surface);
   border: 1px solid var(--border); border-radius: var(--radius);
 }
 .table th, .table td {
   padding: 8px 12px; border-bottom: 1px solid var(--border); text-align: left;
 }
+.table tbody tr:last-child td { border-bottom: 0; }
 .table th { font-size: 0.85rem; color: var(--muted); font-weight: 600; }
+.nowrap { white-space: nowrap; }
 .num { text-align: right !important; font-variant-numeric: tabular-nums; }
 .good { color: var(--good); }
 .bad { color: var(--bad); font-weight: 600; }
 
 /* Карточки показателей */
+/* 7 карточек: 4 + 3 на широком экране, по 2 на телефоне. При auto-fit
+   последняя карточка оставалась одна в строке. */
 .cards {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 12px;
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px;
 }
 .card {
   background: var(--surface); border: 1px solid var(--border);
@@ -129,7 +167,7 @@ h2 { font-size: 1.25rem; margin: 2rem 0 0.8rem; }
 }
 
 .chart {
-  display: block; width: 100%; max-width: 900px; height: auto;
+  display: block; width: 100%; height: auto; padding: 8px;
   background: var(--surface); border: 1px solid var(--border);
   border-radius: var(--radius); margin: 12px 0;
 }
@@ -170,7 +208,15 @@ legend { font-weight: 600; padding: 0 6px; }
 }
 .check { display: flex; gap: 6px; align-items: center; }
 
+@media (max-width: 760px) {
+  .cards { grid-template-columns: repeat(2, 1fr); }
+  /* Нечётная последняя карточка -- на всю ширину, без «дырки» справа */
+  .card:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+
 @media (max-width: 600px) {
   .params { grid-template-columns: 1fr; }
   .params dd { margin-bottom: 8px; }
+  /* Текст ссылок меню -- на одной линии с названием сайта */
+  .nav { margin-left: -12px; }
 }
