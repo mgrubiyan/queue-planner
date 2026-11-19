@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% from "_macros.html" import scenario_table %}
+{% block title %}Сценарии{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <h1>Сценарии</h1>
+  <a class="btn btn--primary" href="{{ url_for('main.create') }}">Новый сценарий</a>
+</div>
+{% if scenarios %}
+  {{ scenario_table(scenarios) }}
+{% else %}
+  <p class="muted">Сценариев пока нет.</p>
+{% endif %}
+{% endblock %}

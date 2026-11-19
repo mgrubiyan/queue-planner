@@ -1,0 +1,143 @@
+"""Дискретно-событийная имитация системы массового обслуживания.
+
+Модель: клиенты приходят по неоднородному пуассоновскому потоку
+(интенсивность постоянна внутри часа и меняется от часа к часу), встают
+в единую очередь FIFO и обслуживаются любым свободным окном. Время
+обслуживания экспоненциальное. Число открытых окон задаётся по часам.
+
+Принятые допущения (их нужно уметь объяснить на защите):
+  * Поток внутри часа пуассоновский. Если разыгранный интервал
+    «перескакивает» границу часа, он отбрасывается и разыгрывается заново
+    с новой интенсивностью: это точно в силу отсутствия памяти
+    у экспоненциального распределения.
+  * Окно при закрытии дослуживает текущего клиента и новых не берёт.
+    Открывшееся окно сразу забирает клиента из очереди.
+  * После закрытия новые клиенты не принимаются, остаток очереди
+    обслуживается при расписании последнего часа (сверхурочно).
+  * Метод общих случайных чисел: приходы и длительности обслуживания
+    берутся из двух независимых генераторов, а длительность разыгрывается
+    в момент прихода. Поэтому при одном seed разные расписания проверяются
+    на одних и тех же клиентах, и разница в результатах вызвана только
+    расписанием, а не случайностью.
+"""
+import heapq
+import statistics
+from collections import deque
+from dataclasses import dataclass, field
+from random import Random
+
+# Порядок событий при равном времени: уход, смена расписания, приход.
+_DEPARTURE, _BOUNDARY, _ARRIVAL = 0, 1, 2
+
+
+@dataclass
+class Result:
+    # (время прихода, ожидание) в минутах от открытия
+    customers: list = field(default_factory=list)
+    area_queue: float = 0.0  # интеграл длины очереди, чел*мин
+    area_busy: float = 0.0   # интеграл числа занятых окон, окно*мин
+    day_end: float = 0.0     # момент закрытия, мин
+    end_time: float = 0.0    # уход последнего клиента, мин
+    unserved: int = 0        # остались необслуженными (окна закрыты)
+
+    @property
+    def overtime(self) -> float:
+        return max(0.0, self.end_time - self.day_end)
+
+
+def simulate(rates, windows, mean_service: float, rng: Random) -> Result:
+    """Один прогон рабочего дня.
+
+    rates   -- интенсивность потока по часам, клиентов в МИНУТУ
+    windows -- число открытых окон по часам
+    rng     -- экземпляр random.Random(seed) для воспроизводимости
+    """
+    hours = len(rates)
+    if len(windows) != hours:
+        raise ValueError("rates и windows должны быть одной длины")
+    day_end = hours * 60.0
+    service_rate = 1.0 / mean_service
+    arrival_rng = Random(rng.getrandbits(64))
+    service_rng = Random(rng.getrandbits(64))
+
+    def next_arrival(t: float):
+        # Следующий приход после t или None, если день закончился.
+        while True:
+            hour = int(t // 60)
+            if hour >= hours:
+                return None
+            lam = rates[hour]
+            if lam <= 0:
+                t = (hour + 1) * 60.0
+                continue
+            candidate = t + arrival_rng.expovariate(lam)
+            if candidate < (hour + 1) * 60.0:
+                return candidate
+            t = (hour + 1) * 60.0  # перескочили границу часа
+
+    events = []
+    for hour in range(hours):
+        heapq.heappush(events, (hour * 60.0, _BOUNDARY, hour))
+    first = next_arrival(0.0)
+    if first is not None:
+        heapq.heappush(events, (first, _ARRIVAL, 0))
+
+    result = Result(day_end=day_end)
+    queue = deque()  # элементы: (время прихода, длительность обслуживания)
+    busy = 0
+    capacity = 0
+    last = 0.0
+
+    def start_service(now: float) -> None:
+        nonlocal busy
+        while queue and busy < capacity:
+            arrived, service = queue.popleft()
+            result.customers.append((arrived, now - arrived))
+            busy += 1
+            heapq.heappush(events, (now + service, _DEPARTURE, 0))
+
+    while events:
+        now, kind, payload = heapq.heappop(events)
+        result.area_queue += len(queue) * (now - last)
+        result.area_busy += busy * (now - last)
+        last = now
+        if kind == _BOUNDARY:
+            capacity = windows[payload]
+            start_service(now)
+        elif kind == _DEPARTURE:
+            busy -= 1
+            start_service(now)
+        else:
+            queue.append((now, service_rng.expovariate(service_rate)))
+            start_service(now)
+            nxt = next_arrival(now)
+            if nxt is not None:
+                heapq.heappush(events, (nxt, _ARRIVAL, 0))
+
+    result.end_time = last
+    result.unserved = len(queue)
+    return result
+
+
+def p95(values) -> float:
+    """95-й процентиль (линейная интерполяция, как в pandas по умолчанию)."""
+    if not values:
+        return 0.0
+    if len(values) == 1:
+        return float(values[0])
+    return statistics.quantiles(values, n=20, method="inclusive")[18]
+
+
+def summarize(result: Result, warmup: float = 0.0) -> dict:
+    """Показатели по клиентам, пришедшим не раньше warmup (мин)."""
+    waits = [w for arrived, w in result.customers if arrived >= warmup]
+    if not waits:
+        return {"customers": 0, "mean_wait": 0.0, "p95_wait": 0.0,
+                "max_wait": 0.0, "p_wait": 0.0}
+    return {
+        "customers": len(waits),
+        "mean_wait": statistics.fmean(waits),
+        "p95_wait": p95(waits),
+        "max_wait": max(waits),
+        "p_wait": sum(1 for w in waits if w > 0) / len(waits),
+    }

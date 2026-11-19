@@ -1,0 +1,50 @@
+"""Тесты подбора расписания. Запуск: python -m unittest -v"""
+import unittest
+
+from planner import MAX_WINDOWS, initial_schedule, plan_schedule
+from services import hourly_stats, run_days
+
+PROFILE = [20, 35, 45, 30, 15, 40, 45, 25]
+LIMIT = 10.0
+DAYS, SEED = 100, 1
+
+
+def worst_p95(windows):
+    exp = run_days(PROFILE, windows, 4.0, DAYS, SEED)
+    return max(hourly_stats(exp)["p95_wait"])
+
+
+class PlannerTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.plan = plan_schedule(PROFILE, 4.0, LIMIT, DAYS, SEED)
+
+    def test_initial_schedule_is_stable(self):
+        # Загрузка каждого окна по Эрлангу должна быть меньше 1.
+        for per_hour, windows in zip(PROFILE,
+                                     initial_schedule(PROFILE, 4.0, LIMIT)):
+            self.assertLess(per_hour / 60 * 4.0, windows)
+
+    def test_plan_meets_limit_in_every_hour(self):
+        self.assertTrue(self.plan.feasible)
+        self.assertTrue(all(v <= LIMIT for v in self.plan.hourly_p95))
+        self.assertLessEqual(worst_p95(self.plan.windows), LIMIT)
+
+    def test_plan_is_locally_minimal(self):
+        # Убрать любое окно нельзя: норматив будет нарушен.
+        for hour, count in enumerate(self.plan.windows):
+            if count <= 1:
+                continue
+            trial = self.plan.windows.copy()
+            trial[hour] -= 1
+            self.assertGreater(worst_p95(trial), LIMIT, f"час {hour}")
+
+    def test_infeasible_limit_reported(self):
+        # 200 чел/ч по 60 мин требуют 200 окон, а максимум -- 30.
+        plan = plan_schedule([200], 60.0, 5.0, days=10, seed=1)
+        self.assertFalse(plan.feasible)
+        self.assertEqual(plan.windows, [MAX_WINDOWS])
+
+
+if __name__ == "__main__":
+    unittest.main()

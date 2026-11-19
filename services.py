@@ -1,0 +1,124 @@
+"""Прогон сценария: многократная имитация дня и обработка результатов.
+
+Здесь соединяются ядро имитации (sim.py) и pandas: результаты всех дней
+собираются в одну таблицу, по которой считаются показатели и данные для
+графиков.
+"""
+from dataclasses import dataclass
+from random import Random
+
+import numpy as np
+import pandas as pd
+
+from sim import simulate
+
+
+@dataclass
+class Experiment:
+    waits: pd.DataFrame  # столбцы: day, arrival, wait, hour
+    days: int
+    hours: int
+    busy_minutes: float  # суммарное занятое время окон за все дни
+    overtimes: list      # сверхурочное время по дням, мин
+    unserved: int        # необслуженные клиенты за все дни
+
+
+def run_days(arrivals_per_hour, windows, mean_service, days,
+             seed) -> Experiment:
+    """Имитирует `days` рабочих дней подряд из одного seed."""
+    rates = [count / 60.0 for count in arrivals_per_hour]
+    rng = Random(seed)
+    rows, overtimes = [], []
+    busy, unserved = 0.0, 0
+    for day in range(days):
+        res = simulate(rates, windows, mean_service, rng)
+        rows.extend((day, arrived, wait) for arrived, wait in res.customers)
+        busy += res.area_busy
+        overtimes.append(res.overtime)
+        unserved += res.unserved
+    frame = pd.DataFrame(rows, columns=["day", "arrival", "wait"],
+                         dtype=float)
+    frame["hour"] = (frame["arrival"] // 60).astype(int)
+    return Experiment(frame, days, len(rates), busy, overtimes, unserved)
+
+
+def hourly_stats(exp: Experiment) -> pd.DataFrame:
+    """Показатели по часу прихода клиента (строка на каждый час)."""
+    grouped = exp.waits.groupby("hour")["wait"]
+    table = pd.DataFrame({
+        "customers": grouped.size() / exp.days,
+        "mean_wait": grouped.mean(),
+        "p95_wait": grouped.quantile(0.95),
+    })
+    # Часы без клиентов тоже должны попасть в таблицу, с нулями.
+    return table.reindex(range(exp.hours), fill_value=0.0)
+
+
+def queue_profile(exp: Experiment) -> np.ndarray:
+    """Средняя длина очереди на каждой минуте от открытия.
+
+    Клиент стоит в очереди с момента прихода до начала обслуживания.
+    Вместо перебора минут используется разностный массив: +1 в минуту
+    прихода, -1 в минуту начала обслуживания, затем накопленная сумма.
+    """
+    waiting = exp.waits[exp.waits["wait"] > 0]
+    length = int(np.ceil(exp.hours * 60 + max(exp.overtimes, default=0)))
+    diff = np.zeros(length + 2)
+    start = np.ceil(waiting["arrival"].to_numpy()).astype(int)
+    end = np.ceil((waiting["arrival"] + waiting["wait"]).to_numpy())
+    np.add.at(diff, start, 1)
+    np.add.at(diff, end.astype(int), -1)
+    return np.cumsum(diff)[:length + 1] / exp.days
+
+
+def wait_histogram(exp: Experiment, bins: int = 30) -> dict:
+    """Распределение ненулевых ожиданий (доли от всех клиентов)."""
+    waits = exp.waits["wait"].to_numpy()
+    positive = waits[waits > 0]
+    if positive.size == 0:
+        return {"edges": [], "shares": []}
+    counts, edges = np.histogram(positive, bins=bins)
+    return {"edges": edges.round(2).tolist(),
+            "shares": (counts / waits.size).round(4).tolist()}
+
+
+def summarize(exp: Experiment, windows, window_cost: float) -> dict:
+    """Итоговые показатели сценария за все дни."""
+    waits = exp.waits["wait"]
+    total = len(waits)
+    mean_overtime = float(np.mean(exp.overtimes)) if exp.overtimes else 0.0
+    # Доступное время окон: по расписанию плюс сверхурочные.
+    available = (sum(windows) * 60 * exp.days
+                 + sum(exp.overtimes) * windows[-1])
+    window_hours = sum(windows) + mean_overtime / 60 * windows[-1]
+    return {
+        "customers_per_day": total / exp.days,
+        "mean_wait": float(waits.mean()) if total else 0.0,
+        "p95_wait": float(waits.quantile(0.95)) if total else 0.0,
+        "max_wait": float(waits.max()) if total else 0.0,
+        "p_wait": float((waits > 0).mean()) if total else 0.0,
+        "utilization": exp.busy_minutes / available if available else 0.0,
+        "overtime": mean_overtime,
+        "unserved_per_day": exp.unserved / exp.days,
+        "cost_per_day": window_hours * window_cost,
+    }
+
+
+def run_scenario(arrivals_per_hour, windows, mean_service, days, seed,
+                 window_cost) -> tuple[dict, dict]:
+    """Полный прогон: (итоговые показатели, данные для графиков)."""
+    exp = run_days(arrivals_per_hour, windows, mean_service, days, seed)
+    hourly = hourly_stats(exp)
+    details = {
+        "hourly": [
+            # 4 знака: проверка норматива на странице должна совпадать
+            # с проверкой в planner.py, грубое округление могло бы её сдвинуть
+            {"hour": int(h), "customers": round(row.customers, 4),
+             "mean_wait": round(row.mean_wait, 4),
+             "p95_wait": round(row.p95_wait, 4)}
+            for h, row in hourly.iterrows()
+        ],
+        "queue": queue_profile(exp).round(3).tolist(),
+        "histogram": wait_histogram(exp),
+    }
+    return summarize(exp, windows, window_cost), details

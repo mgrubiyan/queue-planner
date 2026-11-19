@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% block title %}{{ scenario.name }}{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ scenario.name }}</h1>
+    {% if scenario.description %}<p class="muted">{{ scenario.description }}</p>{% endif %}
+  </div>
+  <div class="actions">
+    <a class="btn" href="{{ url_for('main.edit', scenario_id=scenario.id) }}">Изменить</a>
+    <form method="post" action="{{ url_for('main.optimize', scenario_id=scenario.id) }}">
+      {{ action_form.csrf_token }}
+      <button class="btn btn--primary" type="submit"
+              title="Создаёт новый сценарий с подобранным расписанием">Подобрать расписание</button>
+    </form>
+    {# tojson экранирует кавычки, поэтому любое название безопасно в JS #}
+    <form method="post" action="{{ url_for('main.delete', scenario_id=scenario.id) }}"
+          onsubmit='return confirm({{ ("Удалить сценарий «" ~ scenario.name ~ "»?")|tojson }});'>
+      {{ action_form.csrf_token }}
+      <button class="btn btn--danger" type="submit">Удалить</button>
+    </form>
+  </div>
+</div>
+
+{% if run %}
+  {% set details = run.details %}
+  {% set worst = run.worst_hourly_p95 %}
+  {% if run.meets_limit() %}
+    <div class="verdict verdict--ok">
+      Норматив выполнен: в каждый час 95&nbsp;% клиентов ждут не дольше
+      {{ scenario.wait_limit|num }} мин (худший час — {{ worst|num }} мин).
+    </div>
+  {% else %}
+    <div class="verdict verdict--bad">
+      Норматив нарушен: в худший час 95&nbsp;% клиентов ждут до
+      {{ worst|num }} мин при нормативе {{ scenario.wait_limit|num }} мин.
+      Нажмите «Подобрать расписание».
+    </div>
+  {% endif %}
+  {% if run.unserved_per_day > 0 %}
+    <div class="verdict verdict--bad">
+      В среднем {{ run.unserved_per_day|num }} клиента в день остаются необслуженными.
+    </div>
+  {% endif %}
+
+  <div class="cards">
+    <div class="card"><span class="card__value">{{ run.customers_per_day|num(0) }}</span>клиентов в день</div>
+    <div class="card"><span class="card__value">{{ run.mean_wait|num }} мин</span>среднее ожидание</div>
+    <div class="card"><span class="card__value">{{ run.p95_wait|num }} мин</span>95&nbsp;% ждут не дольше (за день)</div>
+    <div class="card"><span class="card__value">{{ (run.p_wait * 100)|num(0) }}&nbsp;%</span>клиентов стояли в очереди</div>
+    <div class="card"><span class="card__value">{{ (run.utilization * 100)|num(0) }}&nbsp;%</span>загрузка окон</div>
+    <div class="card"><span class="card__value">{{ run.cost_per_day|num(0) }}&nbsp;₽</span>затраты на окна в день</div>
+    <div class="card"><span class="card__value">{{ run.overtime|num }} мин</span>сверхурочно в день</div>
+  </div>
+
+  <h2>По часам</h2>
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Час</th>
+          <th class="num">Клиентов (в среднем)</th>
+          <th class="num">Окон</th>
+          <th class="num">Среднее ожидание, мин</th>
+          <th class="num">95&nbsp;% ждут ≤, мин</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for hour in details.hourly %}
+          <tr>
+            <td>{{ scenario.hour_labels[loop.index0] }}</td>
+            <td class="num">{{ hour.customers|num }}</td>
+            <td class="num">{{ scenario.windows[loop.index0] }}</td>
+            <td class="num">{{ hour.mean_wait|num }}</td>
+            <td class="num {{ 'bad' if hour.p95_wait > scenario.wait_limit else 'good' }}">{{ hour.p95_wait|num }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <h2>Графики</h2>
+  <img class="chart" src="data:image/png;base64,{{ images.hourly }}" alt="Ожидание по часам">
+  <img class="chart" src="data:image/png;base64,{{ images.queue }}" alt="Длина очереди в течение дня">
+  {% if images.histogram %}
+    <img class="chart" src="data:image/png;base64,{{ images.histogram }}" alt="Распределение ожидания">
+  {% endif %}
+{% else %}
+  <p class="muted">Результатов пока нет: откройте «Изменить» и сохраните сценарий.</p>
+{% endif %}
+
+<h2>Параметры</h2>
+<dl class="params">
+  <dt>Часы работы</dt><dd>{{ '%02d:00–%02d:00' % (scenario.open_hour, scenario.close_hour) }}</dd>
+  <dt>Поток по часам, чел/ч</dt><dd>{{ scenario.arrivals|join(', ') }}</dd>
+  <dt>Окна по часам</dt><dd>{{ scenario.windows|join(', ') }} (всего {{ scenario.window_hours }} окно-часов)</dd>
+  <dt>Среднее обслуживание</dt><dd>{{ scenario.mean_service|num }} мин</dd>
+  <dt>Прогонов (дней)</dt><dd>{{ scenario.days }}, seed {{ scenario.seed }}</dd>
+  <dt>Норматив</dt><dd>95&nbsp;% клиентов ждут не дольше {{ scenario.wait_limit|num }} мин в каждый час</dd>
+  <dt>Стоимость окно-часа</dt><dd>{{ scenario.window_cost|num(0) }}&nbsp;₽</dd>
+  <dt>Создан</dt><dd>{{ scenario.created_at.strftime('%d.%m.%Y %H:%M') }}</dd>
+</dl>
+{% endblock %}

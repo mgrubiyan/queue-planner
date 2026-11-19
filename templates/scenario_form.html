@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% from "_macros.html" import render_field %}
+{% block title %}{{ title }}{% endblock %}
+
+{% block content %}
+<h1>{{ title }}</h1>
+{# novalidate: проверку выполняет сервер (Flask-WTF), а не браузер #}
+<form method="post" class="form" novalidate>
+  {{ form.csrf_token }}
+  <fieldset>
+    <legend>Описание</legend>
+    {{ render_field(form.name) }}
+    {{ render_field(form.description, rows=2) }}
+  </fieldset>
+  <fieldset>
+    <legend>Поток клиентов и расписание окон</legend>
+    {{ render_field(form.open_hour) }}
+    {{ render_field(form.arrivals) }}
+    {{ render_field(form.windows) }}
+  </fieldset>
+  <fieldset>
+    <legend>Параметры модели</legend>
+    {{ render_field(form.mean_service) }}
+    {{ render_field(form.days) }}
+    {{ render_field(form.seed) }}
+  </fieldset>
+  <fieldset>
+    <legend>Норматив и экономика</legend>
+    {{ render_field(form.wait_limit) }}
+    {{ render_field(form.window_cost) }}
+  </fieldset>
+  <div class="actions">
+    {{ form.submit(class_="btn btn--primary") }}
+    <a class="btn" href="{{ url_for('main.scenario_list') }}">Отмена</a>
+  </div>
+</form>
+{% endblock %}

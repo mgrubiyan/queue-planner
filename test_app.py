@@ -1,0 +1,107 @@
+"""Тесты веб-приложения через тестовый клиент Flask."""
+import unittest
+
+from app import create_app
+from models import Scenario, db
+
+VALID = {
+    "name": "Тестовый пункт",
+    "description": "",
+    "open_hour": "9",
+    "arrivals": "20, 40, 20",
+    "windows": "2, 3, 2",
+    "mean_service": "4",
+    "days": "20",
+    "seed": "1",
+    "wait_limit": "10",
+    "window_cost": "500",
+}
+
+
+class AppTest(unittest.TestCase):
+    def setUp(self):
+        self.app = create_app({
+            "TESTING": True,
+            "WTF_CSRF_ENABLED": False,
+            "SQLALCHEMY_DATABASE_URI": "sqlite://",  # БД в памяти
+        })
+        self.client = self.app.test_client()
+
+    def tearDown(self):
+        # Закрываем соединения с БД в памяти, иначе Python предупреждает
+        # о незакрытых ресурсах.
+        with self.app.app_context():
+            db.session.remove()
+            db.engine.dispose()
+
+    def create(self, **overrides) -> int:
+        response = self.client.post("/scenarios/new",
+                                    data={**VALID, **overrides})
+        self.assertEqual(response.status_code, 302)
+        return int(response.headers["Location"].rsplit("/", 1)[-1])
+
+    def get_scenario(self, scenario_id):
+        with self.app.app_context():
+            scenario = db.session.get(Scenario, scenario_id)
+            return scenario.windows, len(scenario.results)
+
+    def test_pages_open(self):
+        for url in ("/", "/scenarios", "/scenarios/new", "/compare"):
+            self.assertEqual(self.client.get(url).status_code, 200, url)
+
+    def test_create_and_view(self):
+        scenario_id = self.create()
+        page = self.client.get(f"/scenarios/{scenario_id}")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(b"data:image/png;base64,", page.data)
+        self.assertIn("Норматив", page.get_data(as_text=True))
+
+    def test_windows_count_must_match_hours(self):
+        page = self.client.post("/scenarios/new",
+                                data={**VALID, "windows": "2, 3"})
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("Нужно 3 чисел", page.get_data(as_text=True))
+
+    def test_number_range_validated(self):
+        page = self.client.post("/scenarios/new",
+                                data={**VALID, "mean_service": "0"})
+        self.assertEqual(page.status_code, 200)
+        self.assertIn('class="error"', page.get_data(as_text=True))
+
+    def test_edit_recalculates(self):
+        scenario_id = self.create()
+        response = self.client.post(f"/scenarios/{scenario_id}/edit",
+                                    data={**VALID, "windows": "3, 3, 3"})
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(self.get_scenario(scenario_id), ([3, 3, 3], 1))
+
+    def test_delete(self):
+        scenario_id = self.create()
+        response = self.client.post(f"/scenarios/{scenario_id}/delete")
+        self.assertEqual(response.status_code, 302)
+        missing = self.client.get(f"/scenarios/{scenario_id}")
+        self.assertEqual(missing.status_code, 404)
+
+    def test_optimize_creates_scenario_meeting_limit(self):
+        source_id = self.create(windows="1, 1, 1")
+        response = self.client.post(f"/scenarios/{source_id}/optimize")
+        self.assertEqual(response.status_code, 302)
+        new_id = int(response.headers["Location"].rsplit("/", 1)[-1])
+        self.assertNotEqual(new_id, source_id)
+        with self.app.app_context():
+            new = db.session.get(Scenario, new_id)
+            self.assertTrue(new.latest.meets_limit())
+
+    def test_compare(self):
+        first, second = self.create(), self.create(windows="3, 3, 3")
+        page = self.client.get(f"/compare?ids={first}&ids={second}")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(b"data:image/png;base64,", page.data)
+
+    def test_demo(self):
+        response = self.client.post("/demo")
+        self.assertEqual(response.status_code, 302)
+
+
+if __name__ == "__main__":
+    unittest.main()

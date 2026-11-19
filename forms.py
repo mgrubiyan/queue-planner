@@ -1,0 +1,100 @@
+"""Формы Flask-WTF с валидацией."""
+from flask_wtf import FlaskForm
+from wtforms import (FloatField, IntegerField, StringField, SubmitField,
+                     TextAreaField)
+from wtforms.validators import (DataRequired, InputRequired, Length,
+                                NumberRange, Optional, ValidationError)
+
+from planner import MAX_WINDOWS
+
+MAX_HOURS = 14       # максимальная длительность рабочего дня, ч
+MAX_ARRIVALS = 200   # максимум клиентов в час (ограничивает время расчёта)
+
+
+def parse_int_list(text: str) -> list:
+    """'20, 30; 40' -> [20, 30, 40]. Ошибка формата -> ValidationError."""
+    parts = [p.strip() for p in (text or "").replace(";", ",").split(",")]
+    parts = [p for p in parts if p]
+    try:
+        return [int(p) for p in parts]
+    except ValueError:
+        raise ValidationError("Введите целые числа через запятую")
+
+
+class RussianForm(FlaskForm):
+    class Meta:
+        # Встроенные сообщения WTForms об ошибках -- на русском.
+        locales = ("ru_RU", "ru")
+
+
+class ScenarioForm(RussianForm):
+    name = StringField("Название", validators=[DataRequired(),
+                                               Length(max=100)])
+    description = TextAreaField("Описание",
+                                validators=[Optional(), Length(max=500)])
+    open_hour = IntegerField(
+        "Час открытия", default=9,
+        validators=[InputRequired(), NumberRange(0, 23)])
+    arrivals = StringField(
+        "Поток клиентов по часам, чел/ч",
+        default="20, 35, 45, 30, 15, 40, 45, 25",
+        description="По одному числу на каждый час работы, через запятую",
+        validators=[DataRequired()])
+    windows = StringField(
+        "Открытых окон по часам",
+        default="3, 3, 3, 3, 3, 3, 3, 3",
+        description="Столько же чисел, сколько часов в потоке",
+        validators=[DataRequired()])
+    mean_service = FloatField(
+        "Среднее время обслуживания, мин", default=4.0,
+        validators=[InputRequired(), NumberRange(0.5, 60)])
+    days = IntegerField(
+        "Число прогонов (дней)", default=200,
+        description="Больше прогонов — точнее результат, но дольше расчёт",
+        validators=[InputRequired(), NumberRange(10, 500)])
+    seed = IntegerField(
+        "Seed генератора", default=1,
+        description="Одинаковый seed даёт одинаковый результат",
+        validators=[InputRequired(), NumberRange(0, 999_999)])
+    wait_limit = FloatField(
+        "Норматив ожидания, мин", default=10.0,
+        description="95 % клиентов в каждый час должны ждать не дольше",
+        validators=[InputRequired(), NumberRange(0.5, 120)])
+    window_cost = FloatField(
+        "Стоимость часа работы окна, руб.", default=500.0,
+        validators=[InputRequired(), NumberRange(0, 100_000)])
+    submit = SubmitField("Сохранить и рассчитать")
+
+    def validate_arrivals(self, field):
+        values = parse_int_list(field.data)
+        if not 1 <= len(values) <= MAX_HOURS:
+            raise ValidationError(
+                f"Нужно от 1 до {MAX_HOURS} чисел, по одному на час")
+        if any(v < 0 or v > MAX_ARRIVALS for v in values):
+            raise ValidationError(
+                f"Поток в час должен быть от 0 до {MAX_ARRIVALS}")
+        if (self.open_hour.data is not None
+                and self.open_hour.data + len(values) > 24):
+            raise ValidationError("Рабочий день не должен заходить "
+                                  "за полночь")
+
+    def validate_windows(self, field):
+        values = parse_int_list(field.data)
+        if any(v < 0 or v > MAX_WINDOWS for v in values):
+            raise ValidationError(
+                f"Число окон должно быть от 0 до {MAX_WINDOWS}")
+        try:
+            hours = len(parse_int_list(self.arrivals.data))
+        except ValidationError:
+            return  # ошибку уже показали у поля «Поток»
+        if len(values) != hours:
+            raise ValidationError(
+                f"Нужно {hours} чисел — столько же, сколько часов в потоке")
+        if values and values[-1] == 0:
+            raise ValidationError(
+                "В последний час должно работать хотя бы одно окно, "
+                "иначе очередь останется необслуженной")
+
+
+class ActionForm(RussianForm):
+    """Пустая форма для кнопок удаления и подбора (только CSRF-токен)."""

@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% from "_macros.html" import scenario_table %}
+{% block title %}Главная{% endblock %}
+
+{% block content %}
+<section class="hero">
+  <h1>Сколько окон открыть, чтобы очередь не росла?</h1>
+  <p>
+    Приложение моделирует работу пункта обслуживания (например, МФЦ) по
+    известному графику наплыва клиентов. Оно сотни раз «проигрывает»
+    рабочий день со случайными приходами и длительностью обслуживания,
+    показывает, сколько ждут клиенты, и подбирает расписание окон
+    с минимальными затратами.
+  </p>
+  <div class="actions">
+    <a class="btn btn--primary" href="{{ url_for('main.create') }}">Создать сценарий</a>
+    <form method="post" action="{{ url_for('main.demo') }}">
+      {{ action_form.csrf_token }}
+      <button class="btn" type="submit">Открыть демо-пример</button>
+    </form>
+  </div>
+</section>
+
+<section class="steps">
+  <div class="step">
+    <span class="step__num">1</span>
+    <h3>Задайте поток</h3>
+    <p>Сколько клиентов приходит в каждый час и сколько окон открыто.</p>
+  </div>
+  <div class="step">
+    <span class="step__num">2</span>
+    <h3>Посмотрите ожидание</h3>
+    <p>Очередь в течение дня, ожидание по часам, загрузка и затраты.</p>
+  </div>
+  <div class="step">
+    <span class="step__num">3</span>
+    <h3>Подберите расписание</h3>
+    <p>Минимум окно-часов при соблюдении норматива ожидания.</p>
+  </div>
+</section>
+
+<section>
+  <h2>Последние сценарии</h2>
+  {% if scenarios %}
+    {{ scenario_table(scenarios) }}
+    <p><a href="{{ url_for('main.scenario_list') }}">Все сценарии →</a></p>
+  {% else %}
+    <p class="muted">Сценариев пока нет. Начните с демо-примера.</p>
+  {% endif %}
+</section>
+{% endblock %}

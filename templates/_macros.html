@@ -1,0 +1,44 @@
+{# Общие фрагменты шаблонов #}
+
+{% macro render_field(field) %}
+  <div class="field{% if field.errors %} field--error{% endif %}">
+    {{ field.label }}
+    {{ field(**kwargs) }}
+    {% if field.description %}<small class="hint">{{ field.description }}</small>{% endif %}
+    {% for error in field.errors %}<small class="error">{{ error }}</small>{% endfor %}
+  </div>
+{% endmacro %}
+
+{% macro scenario_table(scenarios) %}
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Название</th>
+          <th>Часы работы</th>
+          <th class="num">Окно-часов</th>
+          <th class="num">Худший час: 95&nbsp;% ждут ≤, мин</th>
+          <th class="num">Норматив, мин</th>
+          <th class="num">Затраты, руб./день</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for s in scenarios %}
+          {% set run = s.latest %}
+          <tr>
+            <td><a href="{{ url_for('main.detail', scenario_id=s.id) }}">{{ s.name }}</a></td>
+            <td>{{ '%02d:00–%02d:00' % (s.open_hour, s.close_hour) }}</td>
+            <td class="num">{{ s.window_hours }}</td>
+            {% if run %}
+              <td class="num {{ 'good' if run.meets_limit() else 'bad' }}">{{ run.worst_hourly_p95|num }}</td>
+            {% else %}
+              <td class="num">—</td>
+            {% endif %}
+            <td class="num">{{ s.wait_limit|num }}</td>
+            <td class="num">{{ run.cost_per_day|num(0) if run else '—' }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% endmacro %}
