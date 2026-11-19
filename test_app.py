@@ -55,7 +55,7 @@ class AppTest(unittest.TestCase):
         scenario_id = self.create()
         page = self.client.get(f"/scenarios/{scenario_id}")
         self.assertEqual(page.status_code, 200)
-        self.assertIn(b"data:image/png;base64,", page.data)
+        self.assertIn(b"data:image/svg+xml;base64,", page.data)
         self.assertIn("Норматив", page.get_data(as_text=True))
 
     def test_windows_count_must_match_hours(self):
@@ -98,7 +98,7 @@ class AppTest(unittest.TestCase):
         first, second = self.create(), self.create(windows="3, 3, 3")
         page = self.client.get(f"/compare?ids={first}&ids={second}")
         self.assertEqual(page.status_code, 200)
-        self.assertIn(b"data:image/png;base64,", page.data)
+        self.assertIn(b"data:image/svg+xml;base64,", page.data)
 
     def test_demo(self):
         response = self.client.post("/demo")

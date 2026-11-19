@@ -9,7 +9,8 @@
   </div>
   <div class="actions">
     <a class="btn" href="{{ url_for('main.edit', scenario_id=scenario.id) }}">Изменить</a>
-    <form method="post" action="{{ url_for('main.optimize', scenario_id=scenario.id) }}">
+    <form method="post" action="{{ url_for('main.optimize', scenario_id=scenario.id) }}"
+          data-busy="Подбираю расписание…">
       {{ action_form.csrf_token }}
       <button class="btn btn--primary" type="submit"
               title="Создаёт новый сценарий с подобранным расписанием">Подобрать расписание</button>
@@ -81,10 +82,10 @@
   </div>
 
   <h2>Графики</h2>
-  <img class="chart" src="data:image/png;base64,{{ images.hourly }}" alt="Ожидание по часам">
-  <img class="chart" src="data:image/png;base64,{{ images.queue }}" alt="Длина очереди в течение дня">
+  <img class="chart" src="data:image/svg+xml;base64,{{ images.hourly }}" alt="Ожидание по часам">
+  <img class="chart" src="data:image/svg+xml;base64,{{ images.queue }}" alt="Длина очереди в течение дня">
   {% if images.histogram %}
-    <img class="chart" src="data:image/png;base64,{{ images.histogram }}" alt="Распределение ожидания">
+    <img class="chart" src="data:image/svg+xml;base64,{{ images.histogram }}" alt="Распределение ожидания">
   {% endif %}
 {% else %}
   <p class="muted">Результатов пока нет: откройте «Изменить» и сохраните сценарий.</p>
