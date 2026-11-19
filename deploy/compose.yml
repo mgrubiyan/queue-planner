@@ -1,0 +1,30 @@
+# Приложение на сервере. Репозиторий клонирован в /opt/queue.
+# Запуск из корня репозитория:
+#   docker compose -f deploy/compose.yml up -d --build
+# Подробности: deploy/README.md.
+name: queue
+
+services:
+  app:
+    build: ..
+    image: queue-planner:local
+    restart: unless-stopped
+    env_file: .env            # deploy/.env: SECRET_KEY (не в git)
+    environment:
+      TRUST_PROXY: "1"        # запросы приходят через Caddy
+    volumes:
+      - data:/app/instance    # файл БД переживает пересборку образа
+    networks:
+      web:
+        aliases: [queue-planner]  # по этому имени к приложению ходит Caddy
+    # Портов наружу нет: доступ только через Caddy по HTTPS.
+    # На сервере работают и другие сервисы, поэтому ограничиваем ресурсы.
+    cpus: 1.0
+    mem_limit: 600m
+
+volumes:
+  data:
+
+networks:
+  web:
+    external: true  # общая сеть из /opt/infra (Caddy)

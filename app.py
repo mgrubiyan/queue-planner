@@ -1,14 +1,18 @@
 """Точка входа веб-приложения «Планировщик окон обслуживания».
 
 Запуск:  flask --app app run   (или python app.py)
+На сервере: gunicorn "app:create_app()" (см. deploy/README.md).
 База данных SQLite создаётся автоматически в папке instance/.
 """
 import json
 import os
 import time
 
-from flask import (Blueprint, Flask, abort, flash, redirect,
+from flask import (Blueprint, Flask, abort, current_app, flash, redirect,
                    render_template, request, url_for)
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 import charts
 from forms import ActionForm, ScenarioForm, parse_int_list
@@ -17,6 +21,12 @@ from planner import plan_schedule
 from services import run_scenario
 
 bp = Blueprint("main", __name__)
+
+# Сайт открыт всем, поэтому изменяющие запросы ограничены по IP-адресу.
+# Счётчики хранятся в памяти процесса: для учебного сервиса этого хватает.
+limiter = Limiter(get_remote_address, storage_uri="memory://")
+WRITE_LIMIT = "30 per minute"
+OPTIMIZE_LIMIT = "5 per minute"
 
 DEMO_SCENARIO = {
     "name": "Демо: МФЦ с обеденным спадом",
@@ -42,18 +52,38 @@ def create_app(test_config=None) -> Flask:
         + os.path.join(app.instance_path, "queue.db"),
         # Сообщения об ошибках форм берём из встроенного перевода WTForms.
         WTF_I18N_ENABLED=False,
+        # Потолок числа сценариев, чтобы открытый сайт нельзя было забить.
+        MAX_SCENARIOS=int(os.environ.get("MAX_SCENARIOS", "300")),
+        # Сколько клиентов (поток за день * число дней) допускается в одной
+        # проверке расписания при подборе. Больше -- подбор идёт по меньшему
+        # числу прогонов, иначе он занимал бы процессор на минуты.
+        PLAN_MAX_CUSTOMERS=150_000,
+        # Задаём явно: иначе Flask-Limiter берёт значение, оставшееся
+        # от предыдущего приложения (важно в тестах).
+        RATELIMIT_ENABLED=True,
     )
     if test_config:
         app.config.update(test_config)
+
+    # За обратным прокси (Caddy) настоящий IP клиента приходит
+    # в заголовке X-Forwarded-For; без этого лимиты считались бы для прокси.
+    if os.environ.get("TRUST_PROXY") == "1":
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
 
     db.init_app(app)
     with app.app_context():
         db.create_all()
 
+    limiter.init_app(app)
     app.register_blueprint(bp)
     app.add_template_filter(format_number, "num")
     app.register_error_handler(404, lambda e: (
         render_template("error.html", message="Страница не найдена"), 404))
+    app.register_error_handler(429, lambda e: (
+        render_template("error.html",
+                        message="Слишком много запросов. "
+                                "Подождите минуту и попробуйте снова."),
+        429))
     return app
 
 
@@ -106,6 +136,23 @@ def all_scenarios() -> list:
     return db.session.execute(query).scalars().all()
 
 
+def scenario_limit_reached() -> bool:
+    """True и сообщение пользователю, если сценариев уже слишком много."""
+    count = db.session.scalar(db.select(db.func.count(Scenario.id)))
+    if count >= current_app.config["MAX_SCENARIOS"]:
+        flash("Достигнут предел числа сценариев на сервере. "
+              "Удалите ненужные сценарии и попробуйте снова.", "warning")
+        return True
+    return False
+
+
+def planning_days(scenario: Scenario) -> int:
+    """Число прогонов для подбора с учётом ограничения нагрузки."""
+    per_day = max(1, sum(scenario.arrivals))
+    budget = current_app.config["PLAN_MAX_CUSTOMERS"] // per_day
+    return min(scenario.days, max(10, budget))
+
+
 @bp.route("/")
 def index():
     return render_template("index.html", scenarios=all_scenarios()[:5],
@@ -113,9 +160,12 @@ def index():
 
 
 @bp.post("/demo")
+@limiter.limit(WRITE_LIMIT)
 def demo():
     if not ActionForm().validate_on_submit():
         abort(400)
+    if scenario_limit_reached():
+        return redirect(url_for("main.scenario_list"))
     scenario = Scenario(**DEMO_SCENARIO)
     calculate(scenario)
     db.session.add(scenario)
@@ -130,9 +180,12 @@ def scenario_list():
 
 
 @bp.route("/scenarios/new", methods=["GET", "POST"])
+@limiter.limit(WRITE_LIMIT, methods=["POST"])
 def create():
     form = ScenarioForm()
     if form.validate_on_submit():
+        if scenario_limit_reached():
+            return redirect(url_for("main.scenario_list"))
         scenario = Scenario()
         fill_from_form(scenario, form)
         started = time.perf_counter()
@@ -165,6 +218,7 @@ def detail(scenario_id: int):
 
 
 @bp.route("/scenarios/<int:scenario_id>/edit", methods=["GET", "POST"])
+@limiter.limit(WRITE_LIMIT, methods=["POST"])
 def edit(scenario_id: int):
     scenario = db.get_or_404(Scenario, scenario_id)
     # На GET форма заполняется из БД, на POST -- из отправленных данных.
@@ -180,6 +234,7 @@ def edit(scenario_id: int):
 
 
 @bp.post("/scenarios/<int:scenario_id>/delete")
+@limiter.limit(WRITE_LIMIT)
 def delete(scenario_id: int):
     scenario = db.get_or_404(Scenario, scenario_id)
     if not ActionForm().validate_on_submit():
@@ -192,16 +247,21 @@ def delete(scenario_id: int):
 
 
 @bp.post("/scenarios/<int:scenario_id>/optimize")
+@limiter.limit(OPTIMIZE_LIMIT)
 def optimize(scenario_id: int):
     source = db.get_or_404(Scenario, scenario_id)
     if not ActionForm().validate_on_submit():
         abort(400)
+    if scenario_limit_reached():
+        return redirect(url_for("main.detail", scenario_id=source.id))
+    days = planning_days(source)
     started = time.perf_counter()
     plan = plan_schedule(source.arrivals, source.mean_service,
-                         source.wait_limit, source.days, source.seed)
+                         source.wait_limit, days, source.seed)
     result = Scenario(**{**form_data(source),
                          "arrivals": source.arrivals,
-                         "windows": plan.windows})
+                         "windows": plan.windows,
+                         "days": days})
     result.name = f"{source.name[:70]} (подобранное расписание)"
     result.description = (
         f"Подобрано автоматически для сценария «{source.name}». "
@@ -210,6 +270,9 @@ def optimize(scenario_id: int):
     db.session.add(result)
     db.session.commit()
     elapsed = time.perf_counter() - started
+    if days < source.days:
+        flash(f"Сценарий большой, поэтому подбор выполнен по {days} "
+              f"прогонам вместо {source.days}.", "warning")
     if plan.feasible:
         flash(f"Расписание подобрано за {elapsed:.1f} с: "
               f"{result.window_hours} окно-часов вместо "

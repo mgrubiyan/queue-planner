@@ -29,9 +29,14 @@ flask --app app run                # или: python app.py
 ## Проверки
 
 ```bash
-python -m unittest -v      # 26 тестов: модель, подбор, веб-приложение
+python -m unittest -v      # 29 тестов: модель, подбор, веб-приложение
 python validate.py         # сверка модели с формулой Эрланга C (~15 с)
 ```
+
+## Развёртывание
+
+На сервере приложение работает в Docker (gunicorn) за обратным прокси
+Caddy с HTTPS. Пошаговая инструкция: [deploy/README.md](deploy/README.md).
 
 ## Функции
 
