@@ -1,4 +1,5 @@
 """Тесты веб-приложения через тестовый клиент Flask."""
+import re
 import unittest
 
 from app import create_app
@@ -101,6 +102,33 @@ class AppTest(unittest.TestCase):
     def test_demo(self):
         response = self.client.post("/demo")
         self.assertEqual(response.status_code, 302)
+
+
+class CsrfFlowTest(unittest.TestCase):
+    """Путь реального пользователя: CSRF-защита включена."""
+
+    def setUp(self):
+        self.app = create_app({"TESTING": True,
+                               "SQLALCHEMY_DATABASE_URI": "sqlite://"})
+        self.client = self.app.test_client()
+
+    def tearDown(self):
+        with self.app.app_context():
+            db.session.remove()
+            db.engine.dispose()
+
+    def test_demo_button_then_pages_with_data(self):
+        home = self.client.get("/").get_data(as_text=True)
+        token = re.search(r'name="csrf_token" type="hidden" value="([^"]+)"',
+                          home).group(1)
+        # Без токена запрос отклоняется, с токеном -- проходит.
+        self.assertEqual(self.client.post("/demo").status_code, 400)
+        response = self.client.post("/demo", data={"csrf_token": token})
+        self.assertEqual(response.status_code, 302)
+        for url in ("/", "/scenarios"):
+            page = self.client.get(url).get_data(as_text=True)
+            self.assertIn("Демо: МФЦ с обеденным спадом", page, url)
+            self.assertIn('class="num bad"', page, url)  # норматив нарушен
 
 
 if __name__ == "__main__":
