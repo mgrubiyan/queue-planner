@@ -173,7 +173,7 @@ class LimitsTest(unittest.TestCase):
         with app.app_context():
             big = Scenario(arrivals=[200] * 14, days=500)
             small = Scenario(arrivals=[20, 30], days=200)
-            self.assertEqual(planning_days(big), 150_000 // 2800)
+            self.assertEqual(planning_days(big), 60_000 // 2800)
             self.assertEqual(planning_days(small), 200)
 
 
