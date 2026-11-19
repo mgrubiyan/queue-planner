@@ -24,6 +24,7 @@ class AppTest(unittest.TestCase):
         self.app = create_app({
             "TESTING": True,
             "WTF_CSRF_ENABLED": False,
+            "RATELIMIT_ENABLED": False,
             "SQLALCHEMY_DATABASE_URI": "sqlite://",  # БД в памяти
         })
         self.client = self.app.test_client()
@@ -129,6 +130,51 @@ class CsrfFlowTest(unittest.TestCase):
             page = self.client.get(url).get_data(as_text=True)
             self.assertIn("Демо: МФЦ с обеденным спадом", page, url)
             self.assertIn('class="num bad"', page, url)  # норматив нарушен
+
+
+class LimitsTest(unittest.TestCase):
+    """Защита открытого сайта: лимит запросов, потолок, бюджет подбора."""
+
+    def make_app(self, **config):
+        app = create_app({"TESTING": True, "WTF_CSRF_ENABLED": False,
+                          "SQLALCHEMY_DATABASE_URI": "sqlite://", **config})
+        self.addCleanup(self.close, app)
+        return app
+
+    @staticmethod
+    def close(app):
+        with app.app_context():
+            db.session.remove()
+            db.engine.dispose()
+
+    def test_too_many_writes_get_429(self):
+        client = self.make_app().test_client()
+        # Отдельный адрес, чтобы счётчики других тестов не мешали.
+        env = {"REMOTE_ADDR": "10.9.9.9"}
+        codes = [client.post("/scenarios/999/delete",
+                             environ_base=env).status_code
+                 for _ in range(31)]
+        self.assertEqual(codes[:30], [404] * 30)
+        self.assertEqual(codes[30], 429)
+
+    def test_scenario_cap(self):
+        app = self.make_app(MAX_SCENARIOS=1, RATELIMIT_ENABLED=False)
+        client = app.test_client()
+        self.assertEqual(client.post("/demo").status_code, 302)
+        page = client.post("/demo", follow_redirects=True)
+        self.assertIn("предел числа сценариев", page.get_data(as_text=True))
+        with app.app_context():
+            count = db.session.scalar(db.select(db.func.count(Scenario.id)))
+        self.assertEqual(count, 1)
+
+    def test_planning_days_respects_budget(self):
+        from app import planning_days
+        app = self.make_app(RATELIMIT_ENABLED=False)
+        with app.app_context():
+            big = Scenario(arrivals=[200] * 14, days=500)
+            small = Scenario(arrivals=[20, 30], days=200)
+            self.assertEqual(planning_days(big), 150_000 // 2800)
+            self.assertEqual(planning_days(small), 200)
 
 
 if __name__ == "__main__":

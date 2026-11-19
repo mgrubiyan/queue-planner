@@ -1,0 +1,9 @@
+.git
+.claude
+.venv
+instance
+__pycache__
+*.pyc
+.DS_Store
+docs
+deploy/.env
