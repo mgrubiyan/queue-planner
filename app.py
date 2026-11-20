@@ -111,7 +111,6 @@ def fill_from_form(scenario: Scenario, form: ScenarioForm) -> None:
     scenario.windows = parse_int_list(form.windows.data)
     scenario.mean_service = form.mean_service.data
     scenario.days = form.days.data
-    scenario.seed = form.seed.data
     scenario.wait_limit = form.wait_limit.data
     scenario.window_cost = form.window_cost.data
 
@@ -126,7 +125,6 @@ def form_data(scenario: Scenario) -> dict:
         "windows": ", ".join(map(str, scenario.windows)),
         "mean_service": scenario.mean_service,
         "days": scenario.days,
-        "seed": scenario.seed,
         "wait_limit": scenario.wait_limit,
         "window_cost": scenario.window_cost,
     }
@@ -257,16 +255,24 @@ def optimize(scenario_id: int):
         return redirect(url_for("main.detail", scenario_id=source.id))
     days = planning_days(source)
     started = time.perf_counter()
+    # Подбор идёт на клиентах сценария (seed), а результат проверяется
+    # на второй, независимой выборке (seed + 1), чтобы расписание не было
+    # подогнано под случайности одной выборки.
     plan = plan_schedule(source.arrivals, source.mean_service,
-                         source.wait_limit, days, source.seed)
+                         source.wait_limit, days, source.seed,
+                         check_seed=source.seed + 1)
+    # seed -- тот же, что при подборе: страница нового сценария считается
+    # на тех же клиентах и показывает те же числа, что видел подбор.
     result = Scenario(**{**form_data(source),
                          "arrivals": source.arrivals,
                          "windows": plan.windows,
-                         "days": days})
+                         "days": days,
+                         "seed": source.seed})
     result.name = f"{source.name[:70]} (подобранное расписание)"
     result.description = (
-        f"Подобрано автоматически для сценария «{source.name}». "
-        f"Проверено расписаний: {plan.evaluations}.")[:500]
+        f"Подобрано автоматически для сценария «{source.name}» "
+        f"и проверено на второй, независимой выборке клиентов. "
+        f"Выполнено расчётов: {plan.evaluations}.")[:500]
     calculate(result)
     db.session.add(result)
     db.session.commit()
