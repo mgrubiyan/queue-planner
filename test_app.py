@@ -148,6 +148,18 @@ class AppTest(unittest.TestCase):
                 db.select(Scenario).order_by(Scenario.id.desc())).scalar()
             self.assertLessEqual(max(newest.windows), 2)
 
+    def test_shortage_message_without_failing_hours(self):
+        # Нарушение могло быть только на проверочной выборке: в этом
+        # случае по основной все часы в норме, но сообщение должно быть.
+        from app import shortage_message
+        scenario_id = self.create(max_windows="3")
+        with self.app.app_context():
+            scenario = db.session.get(Scenario, scenario_id)
+            ok = shortage_message(scenario, [1.0, 2.0, 3.0])
+            bad = shortage_message(scenario, [1.0, 30.0, 3.0])
+        self.assertIn("в помещении 3 окон", ok)
+        self.assertIn("10:00–11:00", bad)
+
     def test_edit_drops_plan_comparison(self):
         source_id = self.create(windows="1, 1, 1")
         response = self.client.post(f"/scenarios/{source_id}/optimize")
@@ -261,6 +273,20 @@ class UpgradeSchemaTest(unittest.TestCase):
         # Повторный запуск ничего не ломает.
         self.make_app()
         self.assertEqual(columns, self.columns())
+
+    def test_second_worker_does_not_crash(self):
+        # Два процесса gunicorn: второй прочитал старую схему, а первый
+        # уже успел её изменить. Повтор изменений не должен падать.
+        from unittest import mock
+
+        from models import upgrade_schema
+        app = self.make_app()  # первый процесс: схема уже обновлена
+        stale = {"id", "name", "seed"}
+        with app.app_context(), mock.patch("models.scenario_columns",
+                                           return_value=stale):
+            upgrade_schema()  # все ALTER повторные -- ошибки не выходят
+        self.assertNotIn("seed", self.columns())
+        self.assertIn("shift_hours", self.columns())
 
 
 class LimitsTest(unittest.TestCase):

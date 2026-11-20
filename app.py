@@ -301,7 +301,12 @@ def optimize(scenario_id: int):
               f"(проверено {plan.evaluations} вариантов). Что изменилось "
               f"и почему — в таблице ниже.", "success")
     else:
-        flash(shortage_message(source, plan.hourly_p95), "warning")
+        # Норматив мог быть нарушен только на проверочной выборке,
+        # поэтому смотрим худшее из двух значений в каждом часе.
+        worst = plan.hourly_p95
+        if plan.check_p95:
+            worst = [max(a, b) for a, b in zip(worst, plan.check_p95)]
+        flash(shortage_message(source, worst), "warning")
     return redirect(url_for("main.detail", scenario_id=result.id))
 
 
@@ -309,6 +314,10 @@ def shortage_message(source: Scenario, hourly_p95) -> str:
     """Почему норматив недостижим: каких часов и скольких окон не хватает."""
     limit = source.wait_limit
     bad = [h for h, p95 in enumerate(hourly_p95) if p95 > limit]
+    if not bad:
+        return ("Норматив выполнить не удалось: в помещении "
+                f"{source.max_windows} окон. Показано лучшее найденное "
+                "расписание.")
     labels = ", ".join(source.hour_labels[h] for h in bad)
     text = (f"В помещении {source.max_windows} окон, и даже когда открыты "
             f"все, норматив нарушен: {labels}.")

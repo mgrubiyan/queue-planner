@@ -8,6 +8,7 @@ import json
 from datetime import datetime
 
 from flask_sqlalchemy import SQLAlchemy
+from sqlalchemy.exc import OperationalError
 
 import staffing
 
@@ -22,6 +23,13 @@ NEW_SCENARIO_COLUMNS = {
 }
 
 
+def scenario_columns() -> set:
+    """Имена столбцов таблицы scenario в базе."""
+    with db.engine.connect() as conn:
+        rows = conn.exec_driver_sql("PRAGMA table_info(scenario)")
+        return {row[1] for row in rows}
+
+
 def upgrade_schema() -> None:
     """Приводит существующую базу SQLite к текущим моделям.
 
@@ -30,15 +38,20 @@ def upgrade_schema() -> None:
     столбец seed удаляется (DROP COLUMN есть в SQLite с версии 3.35).
     Повторный вызов ничего не меняет.
     """
-    with db.engine.begin() as conn:
-        columns = {row[1] for row in
-                   conn.exec_driver_sql("PRAGMA table_info(scenario)")}
-        for name, definition in NEW_SCENARIO_COLUMNS.items():
-            if name not in columns:
-                conn.exec_driver_sql(
-                    f"ALTER TABLE scenario ADD COLUMN {name} {definition}")
-        if "seed" in columns:
-            conn.exec_driver_sql("ALTER TABLE scenario DROP COLUMN seed")
+    columns = scenario_columns()
+    changes = [f"ALTER TABLE scenario ADD COLUMN {name} {definition}"
+               for name, definition in NEW_SCENARIO_COLUMNS.items()
+               if name not in columns]
+    if "seed" in columns:
+        changes.append("ALTER TABLE scenario DROP COLUMN seed")
+    for sql in changes:
+        try:
+            with db.engine.begin() as conn:
+                conn.exec_driver_sql(sql)
+        except OperationalError:
+            # На сервере работают два процесса gunicorn, и оба вызывают
+            # эту функцию при запуске: изменение уже мог сделать другой.
+            pass
 
 
 class Scenario(db.Model):
