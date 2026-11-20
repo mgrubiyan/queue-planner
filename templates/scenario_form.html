@@ -5,7 +5,7 @@
 {% block content %}
 <h1>{{ title }}</h1>
 {# novalidate: проверку выполняет сервер (Flask-WTF), а не браузер #}
-<form method="post" class="form" novalidate>
+<form method="post" class="form" novalidate data-busy="Считаю…">
   {{ form.csrf_token }}
   <fieldset>
     <legend>Описание</legend>

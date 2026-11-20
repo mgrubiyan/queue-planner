@@ -4,26 +4,49 @@
 хранит глобального состояния, поэтому безопасен в веб-приложении, где
 запросы обрабатываются параллельно. Картинка отдаётся в шаблон строкой
 base64 и вставляется в <img> без сохранения файлов на диск.
+
+Формат SVG (векторный): график остаётся чётким при любом размере и на
+экранах высокой плотности, где растровый PNG выглядит размытым.
 """
 import base64
 import io
 
 from matplotlib.figure import Figure
+from matplotlib.ticker import FuncFormatter
 
 MEAN_COLOR = "#8fb3d9"
 P95_COLOR = "#1f5f99"
 LIMIT_COLOR = "#c0392b"
+# Цвета текста и рамок -- те же, что в static/style.css.
+TEXT_COLOR = "#1d2733"
+MUTED_COLOR = "#5f6b7a"
+BORDER_COLOR = "#c5ccd5"
+
+
+def _style(ax) -> None:
+    """Общий спокойный вид осей: без верхней и правой рамки."""
+    ax.set_axisbelow(True)  # сетка под столбцами, а не поверх
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.spines[["left", "bottom"]].set_color(BORDER_COLOR)
+    ax.tick_params(colors=MUTED_COLOR, labelsize=9)
+    ax.xaxis.label.set_color(MUTED_COLOR)
+    ax.yaxis.label.set_color(MUTED_COLOR)
+    ax.title.set_color(TEXT_COLOR)
 
 
 def _to_base64(fig: Figure) -> str:
+    for ax in fig.axes:
+        _style(ax)
     buffer = io.BytesIO()
-    fig.savefig(buffer, format="png", dpi=120, bbox_inches="tight")
+    # Date=None: без даты создания, одинаковые данные -- одинаковый файл.
+    fig.savefig(buffer, format="svg", bbox_inches="tight",
+                metadata={"Date": None})
     return base64.b64encode(buffer.getvalue()).decode("ascii")
 
 
 def hourly_chart(hourly: list, open_hour: int, limit: float) -> str:
     """Среднее и 95-й процентиль ожидания по часам + линия норматива."""
-    fig = Figure(figsize=(8, 3.6))
+    fig = Figure(figsize=(10, 3.8))
     ax = fig.subplots()
     x = range(len(hourly))
     ax.bar([i - 0.2 for i in x], [h["mean_wait"] for h in hourly], 0.4,
@@ -44,7 +67,7 @@ def hourly_chart(hourly: list, open_hour: int, limit: float) -> str:
 
 def queue_chart(queue: list, open_hour: int, hours: int) -> str:
     """Средняя длина очереди в течение дня."""
-    fig = Figure(figsize=(8, 3.2))
+    fig = Figure(figsize=(10, 3.4))
     ax = fig.subplots()
     times = [open_hour + minute / 60 for minute in range(len(queue))]
     ax.plot(times, queue, color=P95_COLOR, linewidth=1.2)
@@ -64,7 +87,7 @@ def histogram_chart(histogram: dict, share_waiting: float):
     edges, shares = histogram["edges"], histogram["shares"]
     if not edges:
         return None
-    fig = Figure(figsize=(8, 3.2))
+    fig = Figure(figsize=(10, 3.4))
     ax = fig.subplots()
     widths = [b - a for a, b in zip(edges, edges[1:])]
     ax.bar(edges[:-1], [s * 100 for s in shares], width=widths,
@@ -83,18 +106,23 @@ def compare_chart(names: list, p95: list, costs: list) -> str:
     p95 -- 95-й процентиль ожидания в ХУДШИЙ час (тот же критерий,
     по которому проверяется норматив).
     """
-    fig = Figure(figsize=(9, 3.6))
+    # Высота растёт с числом сценариев: одна полоса не должна занимать
+    # весь график, а десять -- сливаться.
+    fig = Figure(figsize=(10, 1.4 + 0.5 * len(names)))
     left, right = fig.subplots(1, 2)
     y = range(len(names))
-    left.barh(list(y), p95, color=P95_COLOR)
+    left.barh(list(y), p95, height=0.6, color=P95_COLOR)
     left.set_yticks(list(y), names)
     left.invert_yaxis()
     left.set_xlabel("худший час: 95 % ждут не дольше, мин")
     left.grid(axis="x", alpha=0.3)
-    right.barh(list(y), costs, color=MEAN_COLOR)
+    right.barh(list(y), costs, height=0.6, color=MEAN_COLOR)
     right.set_yticks(list(y), [""] * len(names))
     right.invert_yaxis()
     right.set_xlabel("затраты на окна, руб./день")
+    # 12000 -> «12 000», как в таблицах на странице.
+    right.xaxis.set_major_formatter(
+        FuncFormatter(lambda x, _: f"{x:,.0f}".replace(",", " ")))
     right.grid(axis="x", alpha=0.3)
     fig.suptitle("Сравнение сценариев")
     return _to_base64(fig)

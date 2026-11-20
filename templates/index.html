@@ -14,7 +14,7 @@
   </p>
   <div class="actions">
     <a class="btn btn--primary" href="{{ url_for('main.create') }}">Создать сценарий</a>
-    <form method="post" action="{{ url_for('main.demo') }}">
+    <form method="post" action="{{ url_for('main.demo') }}" data-busy="Считаю…">
       {{ action_form.csrf_token }}
       <button class="btn" type="submit">Открыть демо-пример</button>
     </form>
