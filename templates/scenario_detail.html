@@ -221,7 +221,10 @@
     <div><dt>Худший час, 95&nbsp;% ждут ≤</dt><dd data-role="worst">—</dd></div>
     <div><dt>Окно-часов</dt><dd data-role="hours">{{ scenario.window_hours }}</dd></div>
   </dl>
-  <p class="plan__status" data-role="status" aria-live="polite">Запускаю подбор…</p>
+  {# Видимая строка меняется вместе с графиком; озвучивается отдельная
+     строка -- только смена шага, итог и ошибки #}
+  <p class="plan__status" data-role="status">Запускаю подбор…</p>
+  <p class="plan__announce" data-role="announce" aria-live="polite"></p>
   <div class="plan__actions">
     <button class="btn" type="button" data-role="cancel">Отменить</button>
   </div>

@@ -71,6 +71,8 @@ h2 { font-size: 1.25rem; margin: 2rem 0 0.8rem; }
 .btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .btn--primary { background: var(--primary); border-color: var(--primary); color: #fff; }
 .btn--danger { color: var(--bad); }
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn:disabled:active { transform: none; }
 /* hover только для мыши: на телефоне он «залипает» после касания */
 @media (hover: hover) and (pointer: fine) {
   .btn:hover { border-color: var(--muted); }
@@ -104,10 +106,28 @@ h2 { font-size: 1.25rem; margin: 2rem 0 0.8rem; }
   box-shadow: 0 24px 64px rgba(16, 24, 40, 0.24);
   overflow: auto; overscroll-behavior: contain;
 }
-.plan[open] { animation: plan-in 240ms var(--ease-out); }
-.plan::backdrop { background: rgba(16, 24, 40, 0.45); animation: plan-fade 240ms ease; }
-@keyframes plan-in { from { opacity: 0; transform: translateY(8px) scale(0.97); } }
-@keyframes plan-fade { from { opacity: 0; } }
+/* Появление -- 240 мс, закрытие быстрее (160 мс): на действие
+   пользователя интерфейс отвечает сразу. overlay и display с
+   allow-discrete дают закрытию проиграться; где это не поддерживается,
+   окно просто закрывается без анимации. */
+.plan {
+  transition: opacity 160ms ease, transform 160ms var(--ease-out),
+              overlay 160ms allow-discrete, display 160ms allow-discrete;
+}
+.plan:not([open]) { opacity: 0; transform: translateY(4px) scale(0.98); }
+.plan[open] { transition-duration: 240ms; }
+@starting-style {
+  .plan[open] { opacity: 0; transform: translateY(8px) scale(0.97); }
+}
+.plan::backdrop {
+  background: rgba(16, 24, 40, 0);
+  transition: background-color 160ms ease,
+              overlay 160ms allow-discrete, display 160ms allow-discrete;
+}
+.plan[open]::backdrop { background: rgba(16, 24, 40, 0.45); transition-duration: 240ms; }
+@starting-style {
+  .plan[open]::backdrop { background: rgba(16, 24, 40, 0); }
+}
 
 /* Бегущая полоса сверху: расчёт идёт, даже пока новых событий нет */
 .plan__scan {
@@ -148,7 +168,9 @@ h2 { font-size: 1.25rem; margin: 2rem 0 0.8rem; }
 .plan__steps li[data-state="done"] { color: var(--text); }
 .plan__steps li[data-state="done"]::before {
   content: "✓"; background: var(--good); border-color: var(--good);
+  animation: plan-check 220ms var(--ease-out);
 }
+@keyframes plan-check { from { opacity: 0.4; transform: scale(0.6); } }
 .plan__steps li[data-state="skipped"] { text-decoration: line-through; }
 .plan__steps li[data-state="skipped"]::before { content: "–"; color: var(--muted); }
 
@@ -212,12 +234,21 @@ h2 { font-size: 1.25rem; margin: 2rem 0 0.8rem; }
 .plan__stats dd.bad { color: var(--bad); }
 
 .plan__status { min-height: 3em; margin: 14px 0 0; color: var(--muted); }
+/* Для экранных читалок: объявляет только смену шага, итог и ошибки */
+.plan__announce {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
+}
 .plan[data-state="done"] .plan__status { color: var(--good); font-weight: 600; }
 .plan[data-state="error"] .plan__status { color: var(--bad); }
 .plan__actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 
 @media (max-width: 480px) {
   .plan { padding: 20px 16px; }
+  .plan__steps { gap: 4px; font-size: 0.9rem; line-height: 1.35; }
+  /* Строка хода подбора -- до трёх строк, место под неё постоянное,
+     чтобы окно не прыгало при смене текста */
+  .plan__status { min-height: 4.5em; font-size: 0.9rem; }
   .plan__chart { --track: 96px; gap: 2px; }
   .plan__n { font-size: 0.75rem; }
   .plan__h { font-size: 0.65rem; }
@@ -225,7 +256,10 @@ h2 { font-size: 1.25rem; margin: 2rem 0 0.8rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .plan[open], .plan::backdrop { animation: none; }
+  /* Остаётся только затухание: без сдвига и масштаба */
+  .plan { transition-property: opacity, overlay, display; }
+  .plan:not([open]) { transform: none; }
+  .plan__steps li[data-state="done"]::before { animation: none; }
   .plan__scan::after { animation: none; opacity: 0; }
   .plan__bar, .plan__was { transition: none; }
   .plan__steps li[data-state="active"]::before { animation-duration: 2s; }
