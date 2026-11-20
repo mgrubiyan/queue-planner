@@ -50,12 +50,81 @@
     <div class="card"><span class="card__value">{{ run.mean_wait|num }} мин</span>среднее ожидание</div>
     <div class="card"><span class="card__value">{{ run.p95_wait|num }} мин</span>95&nbsp;% ждут не дольше (за день)</div>
     <div class="card"><span class="card__value">{{ (run.p_wait * 100)|num(0) }}&nbsp;%</span>клиентов стояли в очереди</div>
+    {% if scenario.shift_length > 1 %}
+      <div class="card"><span class="card__value">{{ scenario.staff_count }}</span>сотрудников выходят на смены</div>
+    {% else %}
+      <div class="card"><span class="card__value">{{ scenario.windows|max }}</span>сотрудников одновременно (макс.)</div>
+    {% endif %}
+    <div class="card"><span class="card__value">{{ run.paid_hours|num }} ч</span>оплачено часов работы</div>
+    <div class="card"><span class="card__value">{{ run.cost_per_day|num(0) }}&nbsp;₽</span>затраты на персонал в день</div>
     <div class="card"><span class="card__value">{{ (run.utilization * 100)|num(0) }}&nbsp;%</span>загрузка окон</div>
-    <div class="card"><span class="card__value">{{ run.cost_per_day|num(0) }}&nbsp;₽</span>затраты на окна в день</div>
-    <div class="card"><span class="card__value">{{ run.overtime|num }} мин</span>сверхурочно в день</div>
   </div>
 
+  {% if changes %}
+    {% set source = scenario.plan_source %}
+    <h2>Что изменил подбор</h2>
+    <p class="lead">
+      Исходный сценарий «{{ source.name }}»: {{ source.paid_hours|num }}&nbsp;ч работы
+      сотрудников, {{ source.cost_per_day|num(0) }}&nbsp;₽ в день. Подобранное расписание:
+      {{ run.paid_hours|num }}&nbsp;ч, {{ run.cost_per_day|num(0) }}&nbsp;₽.
+      Окна добавляются там, где 95&nbsp;% клиентов ждали дольше норматива, и в часы сразу
+      после пика: очередь, накопившаяся в пик, переходит в следующий час.
+      {% if scenario.shift_length > 1 %}Сотрудник работает всю смену ({{ scenario.shift_length }}&nbsp;ч),
+      поэтому окно, открытое ради пика, остаётся открытым и в соседние часы.{% endif %}
+      Убираются окна там, где был запас.
+    </p>
+    <div class="table-wrap">
+      <table class="table">
+        <thead>
+          <tr>
+            <th>Час</th>
+            <th class="num">Окон: было → стало</th>
+            <th class="num">95&nbsp;% ждут ≤, мин: было → стало</th>
+            <th>Почему</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in changes %}
+            <tr>
+              <td class="nowrap">{{ row.label }}</td>
+              <td class="num nowrap">{{ row.before }} → {% if row.after != row.before %}<strong>{{ row.after }}</strong>{% else %}{{ row.after }}{% endif %}</td>
+              <td class="num nowrap"><span class="{{ 'bad' if row.p95_before > scenario.wait_limit else '' }}">{{ row.p95_before|num }}</span> → <span class="{{ 'bad' if row.p95_after > scenario.wait_limit else 'good' }}">{{ row.p95_after|num }}</span></td>
+              <td class="muted">{{ row.reason }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+
+  <h2>Сотрудники</h2>
+  <dl class="params">
+    {% if scenario.shift_length > 1 %}
+      <dt>Смены по {{ scenario.shift_length }}&nbsp;ч</dt>
+      <dd>{% for count, period in scenario.shifts %}{{ count }}&nbsp;чел. {{ period }}{% if not loop.last %}; {% endif %}{% endfor %}</dd>
+    {% else %}
+      <dt>Почасовой график</dt>
+      <dd>оплачивается каждый час работы окна</dd>
+    {% endif %}
+    <dt>Оплачено по расписанию</dt>
+    <dd>
+      {{ scenario.paid_hours }}&nbsp;ч
+      {% if scenario.paid_hours > scenario.window_hours %}— окна открыты
+        {{ scenario.window_hours }}&nbsp;ч, ещё {{ scenario.paid_hours - scenario.window_hours }}&nbsp;ч
+        сотрудники на смене без окна{% endif %}
+    </dd>
+    <dt>Сверхурочно</dt>
+    <dd>
+      {% if run.overtime_hours >= 0.05 %}{{ run.overtime_hours|num }}&nbsp;ч: после закрытия
+        окна последнего часа дослуживают очередь (в среднем {{ run.overtime|num }}&nbsp;мин)
+      {% else %}нет: к закрытию очередь успевает разойтись{% endif %}
+    </dd>
+  </dl>
+
   <h2>По часам</h2>
+  {# Столбец «На смене» нужен, только если где-то сотрудников больше, чем окон #}
+  {% set on_shift = scenario.staff_on_shift %}
+  {% set show_staff = on_shift != scenario.windows %}
   <div class="table-wrap">
     <table class="table">
       <thead>
@@ -63,6 +132,7 @@
           <th>Час</th>
           <th class="num">Клиентов (в среднем)</th>
           <th class="num">Окон</th>
+          {% if show_staff %}<th class="num">На смене</th>{% endif %}
           <th class="num">Среднее ожидание, мин</th>
           <th class="num">95&nbsp;% ждут ≤, мин</th>
         </tr>
@@ -73,6 +143,7 @@
             <td>{{ scenario.hour_labels[loop.index0] }}</td>
             <td class="num">{{ hour.customers|num }}</td>
             <td class="num">{{ scenario.windows[loop.index0] }}</td>
+            {% if show_staff %}<td class="num">{{ on_shift[loop.index0] }}</td>{% endif %}
             <td class="num">{{ hour.mean_wait|num }}</td>
             <td class="num {{ 'bad' if hour.p95_wait > scenario.wait_limit else 'good' }}">{{ hour.p95_wait|num }}</td>
           </tr>
@@ -96,10 +167,12 @@
   <dt>Часы работы</dt><dd>{{ '%02d:00–%02d:00' % (scenario.open_hour, scenario.close_hour) }}</dd>
   <dt>Поток по часам, чел/ч</dt><dd>{{ scenario.arrivals|join(', ') }}</dd>
   <dt>Окна по часам</dt><dd>{{ scenario.windows|join(', ') }} (всего {{ scenario.window_hours }} окно-часов)</dd>
+  <dt>Окон в помещении</dt><dd>{{ scenario.max_windows }}</dd>
+  <dt>Длина смены</dt><dd>{{ scenario.shift_hours }}&nbsp;ч{% if scenario.shift_hours == 1 %} (почасовой график){% endif %}</dd>
   <dt>Среднее обслуживание</dt><dd>{{ scenario.mean_service|num }} мин</dd>
   <dt>Прогонов (дней)</dt><dd>{{ scenario.days }}</dd>
   <dt>Норматив</dt><dd>95&nbsp;% клиентов ждут не дольше {{ scenario.wait_limit|num }} мин в каждый час</dd>
-  <dt>Стоимость окно-часа</dt><dd>{{ scenario.window_cost|num(0) }}&nbsp;₽</dd>
+  <dt>Оплата часа сотрудника</dt><dd>{{ scenario.window_cost|num(0) }}&nbsp;₽</dd>
   <dt>Создан</dt><dd>{{ scenario.created_at.strftime('%d.%m.%Y %H:%M') }}</dd>
 </dl>
 {% endblock %}
