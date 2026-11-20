@@ -9,8 +9,10 @@
   </div>
   <div class="actions">
     <a class="btn" href="{{ url_for('main.edit', scenario_id=scenario.id) }}">Изменить</a>
+    {# data-plan: static/planner.js показывает ход подбора в окне;
+       без JavaScript форма отправляется обычным образом #}
     <form method="post" action="{{ url_for('main.optimize', scenario_id=scenario.id) }}"
-          data-busy="Подбираю расписание…">
+          data-busy="Подбираю расписание…" data-plan="plan-dialog">
       {{ action_form.csrf_token }}
       <button class="btn btn--primary" type="submit"
               title="Создаёт новый сценарий с подобранным расписанием">Подобрать расписание</button>
@@ -24,6 +26,17 @@
   </div>
 </div>
 
+{% set plan = scenario.plan_source %}
+{% if plan and plan.shortage %}
+  <div class="verdict verdict--bad">{{ plan.shortage }}</div>
+{% endif %}
+{% if plan and plan.days and plan.days < plan.source_days %}
+  <div class="flash flash--warning">
+    Сценарий большой, поэтому подбор выполнен по {{ plan.days }} прогонам
+    вместо {{ plan.source_days }}.
+  </div>
+{% endif %}
+
 {% if run %}
   {% set details = run.details %}
   {% set worst = run.worst_hourly_p95 %}
@@ -36,7 +49,7 @@
     <div class="verdict verdict--bad">
       Норматив нарушен: в худший час 95&nbsp;% клиентов ждут до
       {{ worst|num }} мин при нормативе {{ scenario.wait_limit|num }} мин.
-      Нажмите «Подобрать расписание».
+      {% if not (plan and plan.shortage) %}Нажмите «Подобрать расписание».{% endif %}
     </div>
   {% endif %}
   {% if run.unserved_per_day > 0 %}
@@ -67,6 +80,8 @@
       Исходный сценарий «{{ source.name }}»: {{ source.paid_hours|num }}&nbsp;ч работы
       сотрудников, {{ source.cost_per_day|num(0) }}&nbsp;₽ в день. Подобранное расписание:
       {{ run.paid_hours|num }}&nbsp;ч, {{ run.cost_per_day|num(0) }}&nbsp;₽.
+      {% if source.evaluations %}Подбор занял {{ source.elapsed|num }}&nbsp;с, проверено
+      вариантов расписания: {{ source.evaluations }}.{% endif %}
       Окна добавляются там, где 95&nbsp;% клиентов ждали дольше норматива, и в часы сразу
       после пика: очередь, накопившаяся в пик, переходит в следующий час.
       {% if scenario.shift_length > 1 %}Сотрудник работает всю смену ({{ scenario.shift_length }}&nbsp;ч),
@@ -175,4 +190,41 @@
   <dt>Оплата часа сотрудника</dt><dd>{{ scenario.window_cost|num(0) }}&nbsp;₽</dd>
   <dt>Создан</dt><dd>{{ scenario.created_at.strftime('%d.%m.%Y %H:%M') }}</dd>
 </dl>
+
+{# Окно хода подбора (static/planner.js). Данные сценария -- в атрибутах:
+   часы, исходные окна, норматив; остальное присылает сервер по ходу. #}
+<dialog class="plan" id="plan-dialog" aria-labelledby="plan-title"
+        data-hours='{{ range(scenario.open_hour, scenario.close_hour)|list|tojson }}'
+        data-windows='{{ scenario.windows|tojson }}'
+        data-limit="{{ scenario.wait_limit }}"
+        data-room="{{ scenario.max_windows }}">
+  <div class="plan__scan" aria-hidden="true"></div>
+  <div class="plan__head">
+    <h2 class="plan__title" id="plan-title">Подбираю расписание</h2>
+    <span class="plan__time" data-role="time">0,0&nbsp;с</span>
+  </div>
+  <ol class="plan__steps">
+    <li data-step="1">Начальное приближение по формуле Эрланга</li>
+    <li data-step="2">Добавляю окна, пока норматив нарушен</li>
+    <li data-step="3">Убираю лишнее, пока норматив выполняется</li>
+    <li data-step="4">Проверяю на второй выборке клиентов</li>
+    <li data-step="5">Считаю итоговые показатели</li>
+  </ol>
+  <div class="plan__chart" data-role="chart" aria-hidden="true"></div>
+  <p class="plan__legend" aria-hidden="true">
+    <span><i class="plan__key plan__key--ok"></i>норматив выполнен</span>
+    <span><i class="plan__key plan__key--bad"></i>нарушен</span>
+    <span><i class="plan__key plan__key--was"></i>было окон</span>
+  </p>
+  <dl class="plan__stats">
+    <div><dt>Проверено вариантов</dt><dd data-role="evaluations">0</dd></div>
+    <div><dt>Худший час, 95&nbsp;% ждут ≤</dt><dd data-role="worst">—</dd></div>
+    <div><dt>Окно-часов</dt><dd data-role="hours">{{ scenario.window_hours }}</dd></div>
+  </dl>
+  <p class="plan__status" data-role="status" aria-live="polite">Запускаю подбор…</p>
+  <div class="plan__actions">
+    <button class="btn" type="button" data-role="cancel">Отменить</button>
+  </div>
+</dialog>
+<script src="{{ url_for('static', filename='planner.js') }}" defer></script>
 {% endblock %}

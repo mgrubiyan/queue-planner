@@ -77,6 +77,39 @@ class PlannerTest(unittest.TestCase):
         self.assertFalse(plan.feasible)
         self.assertLessEqual(max(plan.windows), 3)
 
+    def test_progress_does_not_change_plan(self):
+        # Окно прогресса только наблюдает: результат тот же, шаги идут
+        # по порядку, а расписание в отчётах ограничено помещением.
+        states = []
+        plan = plan_schedule(PROFILE, 4.0, LIMIT, DAYS, max_windows=6,
+                             shift_hours=4, on_progress=states.append)
+        same = plan_schedule(PROFILE, 4.0, LIMIT, DAYS, max_windows=6,
+                             shift_hours=4)
+        self.assertEqual((plan.windows, plan.starts, plan.evaluations),
+                         (same.windows, same.starts, same.evaluations))
+        steps = [s["step"] for s in states]
+        self.assertEqual(steps, sorted(steps))
+        self.assertEqual((steps[0], steps[-1]), (1, 4))
+        self.assertEqual(states[-1]["windows"], plan.windows)
+        self.assertEqual(states[-1]["evaluations"], plan.evaluations)
+        self.assertTrue(all(max(s["windows"]) <= 6 for s in states))
+
+    def test_progress_can_cancel(self):
+        class Stop(Exception):
+            pass
+
+        calls = []
+
+        def cancel_after_three(state):
+            calls.append(state)
+            if len(calls) == 3:
+                raise Stop
+
+        with self.assertRaises(Stop):
+            plan_schedule(PROFILE, 4.0, LIMIT, DAYS,
+                          on_progress=cancel_after_three)
+        self.assertEqual(len(calls), 3)
+
     def test_infeasible_limit_reported(self):
         # 200 чел/ч по 60 мин требуют 200 окон, а максимум -- 30.
         plan = plan_schedule([200], 60.0, 5.0, days=10)

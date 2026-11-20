@@ -6,12 +6,16 @@
 """
 import json
 import os
+import queue
+import threading
 import time
 
-from flask import (Blueprint, Flask, abort, current_app, flash, redirect,
-                   render_template, request, url_for)
+from flask import (Blueprint, Flask, Response, abort, current_app, flash,
+                   redirect, render_template, request, stream_with_context,
+                   url_for)
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
+from sqlalchemy.exc import OperationalError
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 import charts
@@ -74,20 +78,39 @@ def create_app(test_config=None) -> Flask:
 
     db.init_app(app)
     with app.app_context():
-        db.create_all()
+        try:
+            db.create_all()
+        except OperationalError:
+            # На сервере два процесса gunicorn создают таблицы одновременно:
+            # другой процесс успел первым. Повторный вызов увидит таблицы
+            # и создаст только недостающие.
+            db.create_all()
         upgrade_schema()  # база, созданная прежней версией приложения
 
     limiter.init_app(app)
     app.register_blueprint(bp)
     app.add_template_filter(format_number, "num")
-    app.register_error_handler(404, lambda e: (
-        render_template("error.html", message="Страница не найдена"), 404))
-    app.register_error_handler(429, lambda e: (
-        render_template("error.html",
-                        message="Слишком много запросов. "
-                                "Подождите минуту и попробуйте снова."),
-        429))
+    for code, message in ERROR_MESSAGES.items():
+        app.register_error_handler(code, error_page(code, message))
     return app
+
+
+# Страницы ошибок на русском вместо стандартных английских страниц Flask.
+ERROR_MESSAGES = {
+    400: ("Страница устарела или запрос повреждён. "
+          "Обновите страницу и попробуйте снова."),
+    404: "Страница не найдена",
+    405: "Это действие выполняется только кнопкой на странице",
+    429: "Слишком много запросов. Подождите минуту и попробуйте снова.",
+    500: ("На сервере произошла ошибка. Попробуйте ещё раз, а если "
+          "она повторится — откройте сценарий заново."),
+}
+
+
+def error_page(code: int, message: str):
+    def handler(error):
+        return render_template("error.html", message=message), code
+    return handler
 
 
 def format_number(value, digits: int = 1) -> str:
@@ -144,12 +167,16 @@ def all_scenarios() -> list:
     return db.session.execute(query).scalars().all()
 
 
-def scenario_limit_reached() -> bool:
-    """True и сообщение пользователю, если сценариев уже слишком много."""
+LIMIT_MESSAGE = ("Достигнут предел числа сценариев на сервере. "
+                 "Удалите ненужные сценарии и попробуйте снова.")
+
+
+def scenario_limit_reached(notify: bool = True) -> bool:
+    """True (и сообщение пользователю), если сценариев уже слишком много."""
     count = db.session.scalar(db.select(db.func.count(Scenario.id)))
     if count >= current_app.config["MAX_SCENARIOS"]:
-        flash("Достигнут предел числа сценариев на сервере. "
-              "Удалите ненужные сценарии и попробуйте снова.", "warning")
+        if notify:
+            flash(LIMIT_MESSAGE, "warning")
         return True
     return False
 
@@ -258,20 +285,52 @@ def delete(scenario_id: int):
 @bp.post("/scenarios/<int:scenario_id>/optimize")
 @limiter.limit(OPTIMIZE_LIMIT)
 def optimize(scenario_id: int):
+    """Подбор расписания.
+
+    Обычная отправка формы: подбор, сохранение, переход на страницу
+    результата. Если страница просит поток событий (так делает
+    static/planner.js), ход подбора передаётся по мере расчёта, чтобы
+    показать его в окне прогресса.
+    """
     source = db.get_or_404(Scenario, scenario_id)
     if not ActionForm().validate_on_submit():
         abort(400)
-    if scenario_limit_reached():
+    live = "text/event-stream" in request.headers.get("Accept", "")
+    if scenario_limit_reached(notify=not live):
+        if live:
+            return (LIMIT_MESSAGE, 409,
+                    {"Content-Type": "text/plain; charset=utf-8"})
         return redirect(url_for("main.detail", scenario_id=source.id))
-    days = planning_days(source)
+    if live:
+        return stream_plan(source)
     started = time.perf_counter()
+    plan = plan_schedule(**planner_args(source))
+    result = save_plan(source, plan, time.perf_counter() - started)
+    return redirect(url_for("main.detail", scenario_id=result.id))
+
+
+def planner_args(source: Scenario) -> dict:
+    """Параметры подбора -- обычные значения, а не объекты базы данных,
+    поэтому их можно передать в другой поток."""
     # Подбор идёт на основной выборке клиентов, а результат проверяется
     # на второй, независимой выборке, чтобы расписание не было подогнано
     # под случайности одной выборки.
-    plan = plan_schedule(source.arrivals, source.mean_service,
-                         source.wait_limit, days,
-                         max_windows=source.max_windows,
-                         shift_hours=source.shift_hours)
+    return {"arrivals_per_hour": source.arrivals,
+            "mean_service": source.mean_service,
+            "limit": source.wait_limit,
+            "days": planning_days(source),
+            "max_windows": source.max_windows,
+            "shift_hours": source.shift_hours}
+
+
+def save_plan(source: Scenario, plan, elapsed: float) -> Scenario:
+    """Сохраняет подобранное расписание новым сценарием.
+
+    Всё, что нужно сказать о подборе (сколько длился, что не удалось),
+    записывается в снимок исходного сценария и показывается на странице
+    результата -- одинаково при обычной отправке формы и в окне прогресса.
+    """
+    days = planning_days(source)
     result = Scenario(**{**form_data(source),
                          "arrivals": source.arrivals,
                          "windows": plan.windows,
@@ -280,6 +339,14 @@ def optimize(scenario_id: int):
     result.description = (
         f"Подобрано автоматически для сценария «{source.name}» "
         f"и проверено на второй, независимой выборке клиентов.")[:500]
+    shortage = None
+    if not plan.feasible:
+        # Норматив мог быть нарушен только на проверочной выборке,
+        # поэтому смотрим худшее из двух значений в каждом часе.
+        worst = plan.hourly_p95
+        if plan.check_p95:
+            worst = [max(a, b) for a, b in zip(worst, plan.check_p95)]
+        shortage = shortage_message(source, worst)
     run = source.latest
     result.plan_source = {
         "name": source.name,
@@ -288,26 +355,95 @@ def optimize(scenario_id: int):
         "paid_hours": run.paid_hours,
         "cost_per_day": run.cost_per_day,
         "spare": plan.spare,
+        "elapsed": round(elapsed, 1),
+        "evaluations": plan.evaluations,
+        "days": days,
+        "source_days": source.days,
+        "shortage": shortage,
     }
     calculate(result)
     db.session.add(result)
     db.session.commit()
-    elapsed = time.perf_counter() - started
-    if days < source.days:
-        flash(f"Сценарий большой, поэтому подбор выполнен по {days} "
-              f"прогонам вместо {source.days}.", "warning")
-    if plan.feasible:
-        flash(f"Расписание подобрано за {elapsed:.1f} с "
-              f"(проверено {plan.evaluations} вариантов). Что изменилось "
-              f"и почему — в таблице ниже.", "success")
-    else:
-        # Норматив мог быть нарушен только на проверочной выборке,
-        # поэтому смотрим худшее из двух значений в каждом часе.
-        worst = plan.hourly_p95
-        if plan.check_p95:
-            worst = [max(a, b) for a, b in zip(worst, plan.check_p95)]
-        flash(shortage_message(source, worst), "warning")
-    return redirect(url_for("main.detail", scenario_id=result.id))
+    return result
+
+
+class PlanCancelled(Exception):
+    """Пользователь закрыл окно подбора -- расчёт больше не нужен."""
+
+
+def sse(event: str, data) -> str:
+    """Одно событие в формате Server-Sent Events."""
+    payload = json.dumps(data, ensure_ascii=False)
+    return f"event: {event}\ndata: {payload}\n\n"
+
+
+def stream_plan(source: Scenario) -> Response:
+    """Подбор с передачей хода расчёта браузеру по мере работы.
+
+    Подбор идёт в отдельном потоке и кладёт сообщения в очередь, а ответ
+    сервера читает очередь и сразу отправляет их браузеру. Если браузер
+    закрыл соединение (кнопка «Отменить»), отправка очередного сообщения
+    не удаётся, генератор закрывается и поднимает флаг stop, а подбор
+    останавливается на следующем сообщении: процессор не тратится
+    на расчёт, результат которого никто не увидит.
+    """
+    events = queue.Queue()
+    stop = threading.Event()
+    args = planner_args(source)
+    # Генератор работает в новом контексте приложения со своей сессией
+    # базы данных, поэтому сценарий там читается заново по id.
+    source_id = source.id
+
+    def on_progress(state):
+        if stop.is_set():
+            raise PlanCancelled
+        events.put(("progress", state))
+
+    def work():
+        try:
+            events.put(("plan", plan_schedule(**args,
+                                              on_progress=on_progress)))
+        except PlanCancelled:
+            pass
+        except Exception as error:  # передаём в ответ, а не теряем в потоке
+            events.put(("error", error))
+
+    @stream_with_context
+    def generate():
+        started = time.perf_counter()
+        threading.Thread(target=work, daemon=True).start()
+        try:
+            yield ": start\n\n"  # заголовки ответа уходят сразу
+            while True:
+                try:
+                    kind, value = events.get(timeout=1)
+                except queue.Empty:
+                    yield ": ping\n\n"  # соединение живо, расчёт идёт
+                    continue
+                if kind == "error":
+                    raise value
+                if kind == "plan":
+                    break
+                yield sse("progress", value)
+            yield sse("progress", {"step": 5})
+            current = db.session.get(Scenario, source_id)
+            if current is None:  # исходный сценарий успели удалить
+                yield sse("failed", {"message": "Исходный сценарий удалён, "
+                                                "результат не сохранён."})
+                return
+            result = save_plan(current, value, time.perf_counter() - started)
+            yield sse("done", {"url": url_for("main.detail",
+                                              scenario_id=result.id)})
+        except Exception:
+            current_app.logger.exception("Ошибка подбора расписания")
+            yield sse("failed", {"message": "Ошибка на сервере при подборе. "
+                                            "Попробуйте ещё раз."})
+        finally:
+            stop.set()
+
+    return Response(generate(), mimetype="text/event-stream",
+                    headers={"Cache-Control": "no-cache",
+                             "X-Accel-Buffering": "no"})
 
 
 def shortage_message(source: Scenario, hourly_p95) -> str:

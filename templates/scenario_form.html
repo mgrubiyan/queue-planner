@@ -7,6 +7,13 @@
 {# novalidate: проверку выполняет сервер (Flask-WTF), а не браузер #}
 <form method="post" class="form" novalidate data-busy="Считаю…">
   {{ form.csrf_token }}
+  {% if form.csrf_token is defined and form.csrf_token.errors %}
+    {# Токен устарел (страница была открыта давно): без этого сообщения
+       форма молча показалась бы заново #}
+    <div class="flash flash--warning">
+      Страница устарела. Проверьте данные и нажмите кнопку ещё раз.
+    </div>
+  {% endif %}
   <fieldset>
     <legend>Описание</legend>
     {{ render_field(form.name) }}
