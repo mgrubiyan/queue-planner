@@ -296,6 +296,15 @@ def optimize(scenario_id: int):
     if not ActionForm().validate_on_submit():
         abort(400)
     live = "text/event-stream" in request.headers.get("Accept", "")
+    if source.latest is None:
+        # Подбор сравнивает с результатами исходного сценария.
+        message = ("Сначала рассчитайте сценарий: откройте «Изменить» "
+                   "и сохраните.")
+        if live:
+            return (message, 409,
+                    {"Content-Type": "text/plain; charset=utf-8"})
+        flash(message, "warning")
+        return redirect(url_for("main.detail", scenario_id=source.id))
     if scenario_limit_reached(notify=not live):
         if live:
             return (LIMIT_MESSAGE, 409,

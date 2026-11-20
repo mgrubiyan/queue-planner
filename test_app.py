@@ -188,6 +188,21 @@ class AppTest(unittest.TestCase):
         self.assertIn("Подбор занял", text)
         self.assertIn('id="plan-dialog"', text)
 
+    def test_optimize_needs_results(self):
+        # Сценарий без расчёта: подбор объясняет, что делать, а не падает.
+        source_id = self.create()
+        with self.app.app_context():
+            scenario = db.session.get(Scenario, source_id)
+            scenario.results.clear()
+            db.session.commit()
+        page = self.client.post(f"/scenarios/{source_id}/optimize",
+                                follow_redirects=True)
+        self.assertIn("Сначала рассчитайте сценарий",
+                      page.get_data(as_text=True))
+        live = self.client.post(f"/scenarios/{source_id}/optimize",
+                                headers={"Accept": "text/event-stream"})
+        self.assertEqual(live.status_code, 409)
+
     def test_error_pages_in_russian(self):
         get = self.client.get(f"/scenarios/{self.create()}/optimize")
         self.assertEqual(get.status_code, 405)

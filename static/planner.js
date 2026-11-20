@@ -13,7 +13,8 @@
     2: "Добавляю сотрудников в часы, где норматив нарушен…",
     3: "Убираю смены, без которых норматив выполняется…",
     4: "Проверяю расписание на второй, независимой выборке клиентов…",
-    5: "Расписание найдено. Считаю итоговые показатели и сохраняю…",
+    5: "Расписание найдено. Считаю итоговые показатели и сохраняю " +
+       "результат — отменить уже нельзя…",
   };
   const NETWORK_ERROR = "Связь с сервером прервалась. Можно подобрать " +
                         "расписание без окна прогресса.";
@@ -53,10 +54,11 @@
       if (!run) start();
     });
 
-    // Escape закрывает окно так же, как «Отменить»; после done -- ждём
-    // переход на страницу результата.
+    // Escape закрывает окно так же, как «Отменить». На шаге 5 результат
+    // уже сохраняется, а после done ждём переход -- тогда не закрываем.
     dialog.addEventListener("cancel", (event) => {
-      if (run && run.state === "done") {
+      if (run && (run.state === "done" ||
+                  (run.state === "working" && run.step === 5))) {
         event.preventDefault();
         return;
       }
@@ -105,7 +107,6 @@
 
     function reset() {
       dialog.dataset.state = "working";
-      dialog.setAttribute("aria-busy", "true");
       ui.title.textContent = initialTitle;
       ui.time.textContent = format(0) + " с";
       ui.evaluations.textContent = "0";
@@ -207,6 +208,9 @@
         item.dataset.state = state;
       }
       ui.status.textContent = STEP_TEXT[step] || "";
+      // Расписание найдено и сохраняется: отмена оставила бы сценарий
+      // в списке, хотя окно закрылось бы, поэтому её больше нет.
+      ui.cancel.disabled = step === 5;
     }
 
     function draw(windows, p95) {
@@ -248,7 +252,6 @@
       tick();
       for (const item of ui.steps) item.dataset.state = "done";
       dialog.dataset.state = "done";
-      dialog.removeAttribute("aria-busy");
       ui.title.textContent = "Расписание подобрано";
       ui.status.textContent = "Готово, открываю результат…";
       ui.cancel.disabled = true;
@@ -265,7 +268,6 @@
       clearInterval(run.timer);
       cancelAnimationFrame(run.frame);
       dialog.dataset.state = "error";
-      dialog.removeAttribute("aria-busy");
       for (const item of ui.steps) {
         if (item.dataset.state === "active") item.dataset.state = "pending";
       }
