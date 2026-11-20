@@ -181,6 +181,8 @@ h2 { font-size: 1.25rem; margin: 2rem 0 0.8rem; }
 .params dt { color: var(--muted); }
 .params dd { margin: 0; }
 
+.lead { max-width: 760px; color: var(--muted); }
+
 /* Формы */
 .form { max-width: 640px; }
 fieldset {

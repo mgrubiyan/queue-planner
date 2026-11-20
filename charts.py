@@ -119,7 +119,7 @@ def compare_chart(names: list, p95: list, costs: list) -> str:
     right.barh(list(y), costs, height=0.6, color=MEAN_COLOR)
     right.set_yticks(list(y), [""] * len(names))
     right.invert_yaxis()
-    right.set_xlabel("затраты на окна, руб./день")
+    right.set_xlabel("затраты на персонал, руб./день")
     # 12000 -> «12 000», как в таблицах на странице.
     right.xaxis.set_major_formatter(
         FuncFormatter(lambda x, _: f"{x:,.0f}".replace(",", " ")))

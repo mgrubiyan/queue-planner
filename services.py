@@ -10,7 +10,15 @@ from random import Random
 import numpy as np
 import pandas as pd
 
+import staffing
 from sim import simulate
+
+# Выборки клиентов. Номер выборки задаёт начальное значение генератора
+# случайных чисел: одна и та же выборка -- одни и те же клиенты, поэтому
+# расчёт воспроизводим, а разные расписания сравниваются честно.
+# Подобранное расписание дополнительно проверяется на другой выборке.
+MAIN_SAMPLE = 1
+CHECK_SAMPLE = 2
 
 
 @dataclass
@@ -24,10 +32,10 @@ class Experiment:
 
 
 def run_days(arrivals_per_hour, windows, mean_service, days,
-             seed) -> Experiment:
-    """Имитирует `days` рабочих дней подряд из одного seed."""
+             sample=MAIN_SAMPLE) -> Experiment:
+    """Имитирует `days` рабочих дней подряд на выборке клиентов `sample`."""
     rates = [count / 60.0 for count in arrivals_per_hour]
-    rng = Random(seed)
+    rng = Random(sample)
     rows, overtimes = [], []
     busy, unserved = 0.0, 0
     for day in range(days):
@@ -82,7 +90,8 @@ def wait_histogram(exp: Experiment, bins: int = 30) -> dict:
             "shares": (counts / waits.size).round(4).tolist()}
 
 
-def summarize(exp: Experiment, windows, window_cost: float) -> dict:
+def summarize(exp: Experiment, windows, hourly_pay: float,
+              shift_hours: int = 1) -> dict:
     """Итоговые показатели сценария за все дни."""
     waits = exp.waits["wait"]
     total = len(waits)
@@ -90,7 +99,10 @@ def summarize(exp: Experiment, windows, window_cost: float) -> dict:
     # Доступное время окон: по расписанию плюс сверхурочные.
     available = (sum(windows) * 60 * exp.days
                  + sum(exp.overtimes) * windows[-1])
-    window_hours = sum(windows) + mean_overtime / 60 * windows[-1]
+    # Оплачиваются целые смены, а после закрытия -- сверхурочная работа
+    # окон последнего часа, пока не уйдёт очередь.
+    paid_hours = (staffing.paid_hours(windows, shift_hours)
+                  + mean_overtime / 60 * windows[-1])
     return {
         "customers_per_day": total / exp.days,
         "mean_wait": float(waits.mean()) if total else 0.0,
@@ -100,14 +112,14 @@ def summarize(exp: Experiment, windows, window_cost: float) -> dict:
         "utilization": exp.busy_minutes / available if available else 0.0,
         "overtime": mean_overtime,
         "unserved_per_day": exp.unserved / exp.days,
-        "cost_per_day": window_hours * window_cost,
+        "cost_per_day": paid_hours * hourly_pay,
     }
 
 
-def run_scenario(arrivals_per_hour, windows, mean_service, days, seed,
-                 window_cost) -> tuple[dict, dict]:
+def run_scenario(arrivals_per_hour, windows, mean_service, days,
+                 hourly_pay, shift_hours=1) -> tuple[dict, dict]:
     """Полный прогон: (итоговые показатели, данные для графиков)."""
-    exp = run_days(arrivals_per_hour, windows, mean_service, days, seed)
+    exp = run_days(arrivals_per_hour, windows, mean_service, days)
     hourly = hourly_stats(exp)
     details = {
         "hourly": [
@@ -121,4 +133,4 @@ def run_scenario(arrivals_per_hour, windows, mean_service, days, seed,
         "queue": queue_profile(exp).round(3).tolist(),
         "histogram": wait_histogram(exp),
     }
-    return summarize(exp, windows, window_cost), details
+    return summarize(exp, windows, hourly_pay, shift_hours), details
