@@ -39,6 +39,17 @@ class PlannerTest(unittest.TestCase):
             trial[hour] -= 1
             self.assertGreater(worst_p95(trial), LIMIT, f"час {hour}")
 
+    def test_plan_checked_on_independent_sample(self):
+        # Расписание должно выполнять норматив и на других клиентах.
+        plan = plan_schedule(PROFILE, 4.0, LIMIT, DAYS, SEED,
+                             check_seed=SEED + 1)
+        self.assertTrue(plan.feasible)
+        self.assertTrue(all(v <= LIMIT for v in plan.hourly_p95))
+        self.assertTrue(all(v <= LIMIT for v in plan.check_p95))
+        # Проверка может только добавить окна к обычному подбору.
+        self.assertTrue(all(a >= b for a, b in
+                            zip(plan.windows, self.plan.windows)))
+
     def test_infeasible_limit_reported(self):
         # 200 чел/ч по 60 мин требуют 200 окон, а максимум -- 30.
         plan = plan_schedule([200], 60.0, 5.0, days=10, seed=1)

@@ -3,7 +3,7 @@ import re
 import unittest
 
 from app import create_app
-from models import Scenario, db
+from models import DEFAULT_SEED, Scenario, db
 
 VALID = {
     "name": "Тестовый пункт",
@@ -13,7 +13,6 @@ VALID = {
     "windows": "2, 3, 2",
     "mean_service": "4",
     "days": "20",
-    "seed": "1",
     "wait_limit": "10",
     "window_cost": "500",
 }
@@ -57,6 +56,18 @@ class AppTest(unittest.TestCase):
         self.assertEqual(page.status_code, 200)
         self.assertIn(b"data:image/png;base64,", page.data)
         self.assertIn("Норматив", page.get_data(as_text=True))
+
+    def test_same_input_gives_same_result(self):
+        # Seed не вводится, но фиксирован: расчёт воспроизводим.
+        first, second = self.create(), self.create()
+        with self.app.app_context():
+            a = db.session.get(Scenario, first)
+            b = db.session.get(Scenario, second)
+            self.assertEqual(a.seed, DEFAULT_SEED)
+            self.assertEqual(a.latest.mean_wait, b.latest.mean_wait)
+            self.assertEqual(a.latest.details_json, b.latest.details_json)
+        form = self.client.get("/scenarios/new").get_data(as_text=True)
+        self.assertNotIn("seed", form.lower())
 
     def test_windows_count_must_match_hours(self):
         page = self.client.post("/scenarios/new",

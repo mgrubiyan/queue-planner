@@ -52,10 +52,6 @@ class ScenarioForm(RussianForm):
         "Число прогонов (дней)", default=200,
         description="Больше прогонов — точнее результат, но дольше расчёт",
         validators=[InputRequired(), NumberRange(10, 500)])
-    seed = IntegerField(
-        "Seed генератора", default=1,
-        description="Одинаковый seed даёт одинаковый результат",
-        validators=[InputRequired(), NumberRange(0, 999_999)])
     wait_limit = FloatField(
         "Норматив ожидания, мин", default=10.0,
         description="95 % клиентов в каждый час должны ждать не дольше",

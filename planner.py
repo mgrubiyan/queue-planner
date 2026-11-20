@@ -13,6 +13,11 @@
      окно в час с наибольшим превышением.
   3. Локальный спуск: пробуем убрать по одному окну; если критерий
      по-прежнему выполняется, оставляем расписание без этого окна.
+  4. Проверка на независимой выборке (если задан check_seed): подбор
+     мог подогнать расписание под случайности одной выборки клиентов.
+     Расписание проверяется на других клиентах; если там норматив
+     нарушен, окно добавляется в худший час, пока критерий не выполнится
+     на обеих выборках.
 
 Все варианты проверяются на одних и тех же клиентах (один seed, метод
 общих случайных чисел), поэтому сравнение расписаний честное.
@@ -31,6 +36,8 @@ class Plan:
     hourly_p95: list   # 95-й процентиль ожидания по часам, мин
     feasible: bool     # выполнен ли критерий во всех часах
     evaluations: int   # сколько расписаний пришлось просимулировать
+    # 95-й процентиль по часам на проверочной выборке (None -- без неё)
+    check_p95: list | None = None
 
 
 def initial_schedule(arrivals_per_hour, mean_service, limit,
@@ -50,15 +57,15 @@ def initial_schedule(arrivals_per_hour, mean_service, limit,
 
 
 def plan_schedule(arrivals_per_hour, mean_service, limit, days, seed,
-                  min_windows=1) -> Plan:
+                  min_windows=1, check_seed=None) -> Plan:
     cache = {}
 
-    def evaluate(windows):
-        # Одно и то же расписание не симулируем дважды.
-        key = tuple(windows)
+    def evaluate(windows, sample_seed=seed):
+        # Одно и то же расписание на одной выборке не симулируем дважды.
+        key = (sample_seed, tuple(windows))
         if key not in cache:
             exp = run_days(arrivals_per_hour, list(windows), mean_service,
-                           days, seed)
+                           days, sample_seed)
             cache[key] = hourly_stats(exp)["p95_wait"].tolist()
         return cache[key]
 
@@ -97,4 +104,21 @@ def plan_schedule(arrivals_per_hour, mean_service, limit, days, seed,
                     windows = trial
                     improved = True
 
-    return Plan(windows, evaluate(windows), feasible, len(cache))
+    # Шаг 4: проверка на независимой выборке клиентов.
+    check_p95 = None
+    if feasible and check_seed is not None:
+        while True:
+            main, check = evaluate(windows), evaluate(windows, check_seed)
+            if acceptable(main) and acceptable(check):
+                break
+            # Худший час -- по большему из двух процентилей.
+            excess = [max(a, b) for a, b in zip(main, check)]
+            open_hours = [h for h in range(len(windows))
+                          if windows[h] < MAX_WINDOWS]
+            if not open_hours or max(excess[h] for h in open_hours) <= limit:
+                feasible = False
+                break
+            windows[max(open_hours, key=lambda h: excess[h])] += 1
+        check_p95 = evaluate(windows, check_seed)
+
+    return Plan(windows, evaluate(windows), feasible, len(cache), check_p95)

@@ -96,7 +96,7 @@
   <dt>Поток по часам, чел/ч</dt><dd>{{ scenario.arrivals|join(', ') }}</dd>
   <dt>Окна по часам</dt><dd>{{ scenario.windows|join(', ') }} (всего {{ scenario.window_hours }} окно-часов)</dd>
   <dt>Среднее обслуживание</dt><dd>{{ scenario.mean_service|num }} мин</dd>
-  <dt>Прогонов (дней)</dt><dd>{{ scenario.days }}, seed {{ scenario.seed }}</dd>
+  <dt>Прогонов (дней)</dt><dd>{{ scenario.days }}</dd>
   <dt>Норматив</dt><dd>95&nbsp;% клиентов ждут не дольше {{ scenario.wait_limit|num }} мин в каждый час</dd>
   <dt>Стоимость окно-часа</dt><dd>{{ scenario.window_cost|num(0) }}&nbsp;₽</dd>
   <dt>Создан</dt><dd>{{ scenario.created_at.strftime('%d.%m.%Y %H:%M') }}</dd>

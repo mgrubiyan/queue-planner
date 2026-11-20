@@ -11,6 +11,12 @@ from flask_sqlalchemy import SQLAlchemy
 
 db = SQLAlchemy()
 
+# Начальное значение генератора случайных чисел. Пользователь его не
+# вводит: фиксированное значение делает расчёт воспроизводимым
+# (те же параметры -- те же числа) и позволяет сравнивать расписания
+# на одних и тех же клиентах.
+DEFAULT_SEED = 1
+
 
 class Scenario(db.Model):
     id = db.Column(db.Integer, primary_key=True)
@@ -23,7 +29,8 @@ class Scenario(db.Model):
     windows_json = db.Column(db.Text, nullable=False)   # открытых окон
     mean_service = db.Column(db.Float, nullable=False)  # мин
     days = db.Column(db.Integer, nullable=False)        # число прогонов
-    seed = db.Column(db.Integer, nullable=False)
+    seed = db.Column(db.Integer, nullable=False,        # не вводится
+                     default=DEFAULT_SEED)              # пользователем
     wait_limit = db.Column(db.Float, nullable=False)    # мин, для 95 %
     window_cost = db.Column(db.Float, nullable=False)   # руб. за окно-час
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.now)
@@ -32,6 +39,12 @@ class Scenario(db.Model):
         "Run", back_populates="scenario", cascade="all, delete-orphan",
         order_by="Run.created_at.desc()",
     )
+
+    def __init__(self, **kwargs):
+        # default у колонки срабатывает только при записи в БД, а расчёт
+        # выполняется раньше -- поэтому seed задаём уже при создании.
+        kwargs.setdefault("seed", DEFAULT_SEED)
+        super().__init__(**kwargs)
 
     @property
     def arrivals(self) -> list:
