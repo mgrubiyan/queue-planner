@@ -16,7 +16,10 @@
     5: "Расписание найдено. Считаю итоговые показатели и сохраняю " +
        "результат — отменить уже нельзя…",
   };
-  const NETWORK_ERROR = "Связь с сервером прервалась. Можно подобрать " +
+  const WINDOW_FORMS = ["окно", "окна", "окон"];
+  const HOUR_FORMS = ["окно-час", "окно-часа", "окно-часов"];
+  const IN_HOURS = ["часе", "часах", "часах"]; // «в 1 часе», «в 5 часах»
+  const NETWORK_ERROR ="Связь с сервером прервалась. Можно подобрать " +
                         "расписание без окна прогресса.";
   const decimal = new Intl.NumberFormat("ru-RU", {
     minimumFractionDigits: 1, maximumFractionDigits: 1,
@@ -33,6 +36,7 @@
     const ui = {
       title: dialog.querySelector(".plan__title"),
       time: $("time"), chart: $("chart"), status: $("status"),
+      announce: $("announce"),
       evaluations: $("evaluations"), worst: $("worst"), hours: $("hours"),
       cancel: $("cancel"), actions: dialog.querySelector(".plan__actions"),
       steps: [...dialog.querySelectorAll("[data-step]")],
@@ -179,17 +183,45 @@
 
     // За один кадр может прийти много событий -- рисуем только последнее.
     function progress(state) {
+      if (state.windows) run.latest = state;
       if (state.step !== run.step) setStep(state.step);
-      if (!state.windows) return;
-      run.latest = state;
-      if (run.frame) return;
+      if (!state.windows || run.frame) return;
       const current = run;
       run.frame = requestAnimationFrame(() => {
         current.frame = 0;
         if (run !== current) return;
         draw(current.latest.windows, current.latest.p95);
         ui.evaluations.textContent = String(current.latest.evaluations);
+        ui.status.textContent = narrate();
       });
+    }
+
+    // Что подбор делает сейчас -- в цифрах, чтобы было понятно,
+    // почему меняются столбцы. Не озвучивается: меняется слишком часто.
+    function narrate() {
+      const step = run.step;
+      const state = run.latest;
+      if (step === 5 || !state || !state.p95) return STEP_TEXT[step] || "";
+      const total = state.windows.reduce((a, b) => a + b, 0);
+      const sum = `${total} ${plural(total, HOUR_FORMS)}`;
+      const bad = state.p95.filter((value) => value > limit).length;
+      const where = `${bad} ${plural(bad, IN_HOURS)}`;
+      if (step === 1) {
+        return bad
+          ? `По Эрлангу — ${sum}, но имитация показывает нарушение в ${where}.`
+          : `По Эрлангу — ${sum}, норматив выполнен.`;
+      }
+      if (step === 2) {
+        return bad
+          ? `Норматив нарушен в ${where} из ${hours.length}: ` +
+            "добавляю сотрудника в худший час."
+          : `Норматив выполнен во всех часах: ${sum}.`;
+      }
+      if (step === 3) {
+        return `Норматив выполнен, ${sum}. Снимаю смены, ` +
+               "без которых он сохраняется.";
+      }
+      return `Проверяю ${sum} на второй, независимой выборке клиентов.`;
     }
 
     function setStep(step) {
@@ -207,7 +239,8 @@
         }
         item.dataset.state = state;
       }
-      ui.status.textContent = STEP_TEXT[step] || "";
+      ui.status.textContent = narrate();
+      ui.announce.textContent = STEP_TEXT[step] || "";
       // Расписание найдено и сохраняется: отмена оставила бы сценарий
       // в списке, хотя окно закрылось бы, поэтому её больше нет.
       ui.cancel.disabled = step === 5;
@@ -254,6 +287,7 @@
       dialog.dataset.state = "done";
       ui.title.textContent = "Расписание подобрано";
       ui.status.textContent = "Готово, открываю результат…";
+      ui.announce.textContent = "Расписание подобрано, открываю результат.";
       ui.cancel.disabled = true;
       // Короткая пауза, чтобы было видно итоговый график.
       setTimeout(() => window.location.assign(url),
@@ -273,6 +307,7 @@
       }
       ui.title.textContent = "Подбор не выполнен";
       ui.status.textContent = message;
+      ui.announce.textContent = message;
       ui.cancel.textContent = "Закрыть";
       ui.cancel.disabled = false;
       if (kind === "plain") {
@@ -341,13 +376,13 @@
     return `${pad(hour)}:00–${pad(hour + 1)}:00`;
   }
 
-  // 1 окно, 2 окна, 5 окон, 11 окон, 21 окно
-  function plural(n) {
+  // Формы слова для 1, 2 и 5: 1 окно, 2 окна, 5 окон, 11 окон, 21 окно
+  function plural(n, [one, few, many] = WINDOW_FORMS) {
     const last = n % 10;
     const lastTwo = n % 100;
-    if (last === 1 && lastTwo !== 11) return "окно";
-    if (last >= 2 && last <= 4 && (lastTwo < 12 || lastTwo > 14)) return "окна";
-    return "окон";
+    if (last === 1 && lastTwo !== 11) return one;
+    if (last >= 2 && last <= 4 && (lastTwo < 12 || lastTwo > 14)) return few;
+    return many;
   }
 
   for (const form of document.querySelectorAll("form[data-plan]")) {
