@@ -160,6 +160,63 @@ class AppTest(unittest.TestCase):
         self.assertIn("в помещении 3 окон", ok)
         self.assertIn("10:00–11:00", bad)
 
+    def test_optimize_streams_progress(self):
+        # Так подбор запускает окно прогресса (static/planner.js).
+        source_id = self.create(windows="1, 1, 1")
+        response = self.client.post(f"/scenarios/{source_id}/optimize",
+                                    headers={"Accept": "text/event-stream"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.mimetype, "text/event-stream")
+        text = response.get_data(as_text=True)
+        self.assertIn("event: progress", text)
+        self.assertIn('"step": 5', text)
+        self.assertNotIn("event: failed", text)
+        done = re.search(r'event: done\ndata: \{"url": "/scenarios/(\d+)"\}',
+                         text)
+        self.assertIsNotNone(done)
+        page = self.client.get(f"/scenarios/{done.group(1)}")
+        text = page.get_data(as_text=True)
+        self.assertIn("Что изменил подбор", text)
+        self.assertIn("Подбор занял", text)
+
+    def test_plain_optimize_reports_time(self):
+        # Без JavaScript -- тот же результат и те же пояснения.
+        source_id = self.create(windows="1, 1, 1")
+        page = self.client.post(f"/scenarios/{source_id}/optimize",
+                                follow_redirects=True)
+        text = page.get_data(as_text=True)
+        self.assertIn("Подбор занял", text)
+        self.assertIn('id="plan-dialog"', text)
+
+    def test_optimize_needs_results(self):
+        # Сценарий без расчёта: подбор объясняет, что делать, а не падает.
+        source_id = self.create()
+        with self.app.app_context():
+            scenario = db.session.get(Scenario, source_id)
+            scenario.results.clear()
+            db.session.commit()
+        page = self.client.post(f"/scenarios/{source_id}/optimize",
+                                follow_redirects=True)
+        self.assertIn("Сначала рассчитайте сценарий",
+                      page.get_data(as_text=True))
+        live = self.client.post(f"/scenarios/{source_id}/optimize",
+                                headers={"Accept": "text/event-stream"})
+        self.assertEqual(live.status_code, 409)
+
+    def test_error_pages_in_russian(self):
+        get = self.client.get(f"/scenarios/{self.create()}/optimize")
+        self.assertEqual(get.status_code, 405)
+        self.assertIn("только кнопкой", get.get_data(as_text=True))
+        app = create_app({"TESTING": True, "PROPAGATE_EXCEPTIONS": False,
+                          "SQLALCHEMY_DATABASE_URI": "sqlite://"})
+        app.add_url_rule("/boom", "boom", lambda: 1 / 0)
+        page = app.test_client().get("/boom")
+        self.assertEqual(page.status_code, 500)
+        self.assertIn("На сервере произошла ошибка",
+                      page.get_data(as_text=True))
+        with app.app_context():
+            db.engine.dispose()
+
     def test_edit_drops_plan_comparison(self):
         source_id = self.create(windows="1, 1, 1")
         response = self.client.post(f"/scenarios/{source_id}/optimize")
@@ -205,6 +262,15 @@ class CsrfFlowTest(unittest.TestCase):
             page = self.client.get(url).get_data(as_text=True)
             self.assertIn("Демо: МФЦ с обеденным спадом", page, url)
             self.assertIn('class="num bad"', page, url)  # норматив нарушен
+
+    def test_stale_form_explained(self):
+        # Токен устарел: форма показывается снова и объясняет почему.
+        page = self.client.post("/scenarios/new",
+                                data={**VALID, "csrf_token": "old"})
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("Страница устарела", page.get_data(as_text=True))
+        bad = self.client.post("/demo", data={"csrf_token": "old"})
+        self.assertIn("Обновите страницу", bad.get_data(as_text=True))
 
 
 class UpgradeSchemaTest(unittest.TestCase):
@@ -323,6 +389,16 @@ class LimitsTest(unittest.TestCase):
         with app.app_context():
             count = db.session.scalar(db.select(db.func.count(Scenario.id)))
         self.assertEqual(count, 1)
+
+    def test_stream_respects_scenario_cap(self):
+        app = self.make_app(MAX_SCENARIOS=1, RATELIMIT_ENABLED=False)
+        client = app.test_client()
+        client.post("/demo")
+        response = client.post("/scenarios/1/optimize",
+                               headers={"Accept": "text/event-stream"})
+        self.assertEqual(response.status_code, 409)
+        self.assertIn("предел числа сценариев",
+                      response.get_data(as_text=True))
 
     def test_planning_days_respects_budget(self):
         from app import planning_days
