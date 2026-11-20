@@ -16,7 +16,7 @@
         <tr>
           <th>Название</th>
           <th>Часы работы</th>
-          <th class="num">Окно-часов</th>
+          <th class="num">Оплачено часов работы</th>
           <th class="num">Худший час: 95&nbsp;% ждут ≤, мин</th>
           <th class="num">Норматив, мин</th>
           <th class="num">Затраты, руб./день</th>
@@ -28,7 +28,7 @@
           <tr>
             <td><a href="{{ url_for('main.detail', scenario_id=s.id) }}">{{ s.name }}</a></td>
             <td class="nowrap">{{ '%02d:00–%02d:00' % (s.open_hour, s.close_hour) }}</td>
-            <td class="num">{{ s.window_hours }}</td>
+            <td class="num">{{ run.paid_hours|num if run else s.paid_hours }}</td>
             {% if run %}
               <td class="num {{ 'good' if run.meets_limit() else 'bad' }}">{{ run.worst_hourly_p95|num }}</td>
             {% else %}

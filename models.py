@@ -9,13 +9,36 @@ from datetime import datetime
 
 from flask_sqlalchemy import SQLAlchemy
 
+import staffing
+
 db = SQLAlchemy()
 
-# Начальное значение генератора случайных чисел. Пользователь его не
-# вводит: фиксированное значение делает расчёт воспроизводимым
-# (те же параметры -- те же числа) и позволяет сравнивать расписания
-# на одних и тех же клиентах.
-DEFAULT_SEED = 1
+# Столбцы, появившиеся после первого запуска сайта, и их значения для уже
+# сохранённых сценариев: 30 окон и смена 1 ч -- прежнее поведение.
+NEW_SCENARIO_COLUMNS = {
+    "max_windows": "INTEGER NOT NULL DEFAULT 30",
+    "shift_hours": "INTEGER NOT NULL DEFAULT 1",
+    "plan_source_json": "TEXT",
+}
+
+
+def upgrade_schema() -> None:
+    """Приводит существующую базу SQLite к текущим моделям.
+
+    db.create_all() создаёт только недостающие таблицы, но не меняет уже
+    созданные. Поэтому новые столбцы добавляются здесь, а больше не нужный
+    столбец seed удаляется (DROP COLUMN есть в SQLite с версии 3.35).
+    Повторный вызов ничего не меняет.
+    """
+    with db.engine.begin() as conn:
+        columns = {row[1] for row in
+                   conn.exec_driver_sql("PRAGMA table_info(scenario)")}
+        for name, definition in NEW_SCENARIO_COLUMNS.items():
+            if name not in columns:
+                conn.exec_driver_sql(
+                    f"ALTER TABLE scenario ADD COLUMN {name} {definition}")
+        if "seed" in columns:
+            conn.exec_driver_sql("ALTER TABLE scenario DROP COLUMN seed")
 
 
 class Scenario(db.Model):
@@ -29,22 +52,22 @@ class Scenario(db.Model):
     windows_json = db.Column(db.Text, nullable=False)   # открытых окон
     mean_service = db.Column(db.Float, nullable=False)  # мин
     days = db.Column(db.Integer, nullable=False)        # число прогонов
-    seed = db.Column(db.Integer, nullable=False,        # не вводится
-                     default=DEFAULT_SEED)              # пользователем
     wait_limit = db.Column(db.Float, nullable=False)    # мин, для 95 %
-    window_cost = db.Column(db.Float, nullable=False)   # руб. за окно-час
+    # Оплата часа работы сотрудника, руб. (имя столбца осталось с тех пор,
+    # когда считалась стоимость окно-часа; при смене 1 ч это одно и то же).
+    window_cost = db.Column(db.Float, nullable=False)
+    max_windows = db.Column(db.Integer, nullable=False, default=30)  # окон
+    shift_hours = db.Column(db.Integer, nullable=False, default=1)   # ч
+    # Для подобранного расписания -- снимок исходного сценария (название,
+    # окна и процентили по часам), чтобы показать, что и почему изменилось.
+    # Снимок, а не ссылка: он не пропадёт, если исходный сценарий удалят.
+    plan_source_json = db.Column(db.Text)
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.now)
 
     results = db.relationship(
         "Run", back_populates="scenario", cascade="all, delete-orphan",
         order_by="Run.created_at.desc()",
     )
-
-    def __init__(self, **kwargs):
-        # default у колонки срабатывает только при записи в БД, а расчёт
-        # выполняется раньше -- поэтому seed задаём уже при создании.
-        kwargs.setdefault("seed", DEFAULT_SEED)
-        super().__init__(**kwargs)
 
     @property
     def arrivals(self) -> list:
@@ -78,6 +101,43 @@ class Scenario(db.Model):
     @property
     def window_hours(self) -> int:
         return sum(self.windows)
+
+    @property
+    def shift_length(self) -> int:
+        return staffing.shift_length(self.shift_hours, self.hours)
+
+    @property
+    def shift_starts(self) -> list:
+        """Сколько сотрудников начинают смену в каждый час."""
+        return staffing.cover(self.windows, self.shift_length)
+
+    @property
+    def staff_on_shift(self) -> list:
+        return staffing.on_shift(self.shift_starts, self.shift_length)
+
+    @property
+    def shifts(self) -> list:
+        """[(сотрудников, 'чч:00–чч:00'), ...]"""
+        return staffing.describe(self.shift_starts, self.shift_length,
+                                 self.open_hour)
+
+    @property
+    def staff_count(self) -> int:
+        return sum(self.shift_starts)
+
+    @property
+    def paid_hours(self) -> int:
+        """Оплачиваемые часы смен без сверхурочных."""
+        return self.staff_count * self.shift_length
+
+    @property
+    def plan_source(self):
+        return (json.loads(self.plan_source_json)
+                if self.plan_source_json else None)
+
+    @plan_source.setter
+    def plan_source(self, value) -> None:
+        self.plan_source_json = json.dumps(value, ensure_ascii=False)
 
     @property
     def latest(self):
@@ -115,3 +175,13 @@ class Run(db.Model):
 
     def meets_limit(self) -> bool:
         return self.worst_hourly_p95 <= self.scenario.wait_limit
+
+    @property
+    def overtime_hours(self) -> float:
+        """Сверхурочные часы сотрудников: после закрытия очередь
+        дослуживают окна последнего часа."""
+        return self.overtime / 60 * self.scenario.windows[-1]
+
+    @property
+    def paid_hours(self) -> float:
+        return self.scenario.paid_hours + self.overtime_hours

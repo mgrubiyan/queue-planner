@@ -22,7 +22,7 @@
         <thead>
           <tr>
             <th>Сценарий</th>
-            <th class="num">Окно-часов</th>
+            <th class="num">Оплачено часов работы</th>
             <th class="num">Худший час: 95&nbsp;% ждут ≤, мин</th>
             <th class="num">Среднее ожидание, мин</th>
             <th class="num">Затраты, руб./день</th>
@@ -32,7 +32,7 @@
           {% for s in chosen %}
             <tr>
               <td><a href="{{ url_for('main.detail', scenario_id=s.id) }}">{{ s.name }}</a></td>
-              <td class="num">{{ s.window_hours }}</td>
+              <td class="num">{{ s.latest.paid_hours|num }}</td>
               <td class="num {{ 'good' if s.latest.meets_limit() else 'bad' }}">{{ s.latest.worst_hourly_p95|num }}</td>
               <td class="num">{{ s.latest.mean_wait|num }}</td>
               <td class="num">{{ s.latest.cost_per_day|num(0) }}</td>
