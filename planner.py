@@ -63,7 +63,11 @@ def initial_schedule(arrivals_per_hour, mean_service, limit,
 
 def plan_schedule(arrivals_per_hour, mean_service, limit, days,
                   max_windows=MAX_WINDOWS, shift_hours=1, min_windows=1,
-                  check=True) -> Plan:
+                  check=True, on_progress=None) -> Plan:
+    """on_progress(state) -- необязательная функция, которой подбор
+    сообщает о ходе работы (для живого индикатора на странице): номер
+    шага, текущее расписание, его процентили и число расчётов. Если она
+    выбросит исключение, подбор прервётся (так работает отмена)."""
     hours = len(arrivals_per_hour)
     length = staffing.shift_length(shift_hours, hours)
     cache = {}
@@ -89,6 +93,14 @@ def plan_schedule(arrivals_per_hour, mean_service, limit, days,
     def acceptable(p95_by_hour):
         return all(value <= limit for value in p95_by_hour)
 
+    def report(step, starts):
+        # Отчёт берёт процентили только тех расписаний, которые подбор
+        # считает и без него (повторно они берутся из cache), поэтому
+        # не добавляет расчётов и не меняет результат.
+        if on_progress:
+            on_progress({"step": step, "windows": windows_of(starts),
+                         "p95": evaluate(starts), "evaluations": len(cache)})
+
     def add_shift(starts, p95_by_hour) -> bool:
         """Добавляет смену в худший час. False -- добавить некуда."""
         windows = windows_of(starts)
@@ -106,13 +118,16 @@ def plan_schedule(arrivals_per_hour, mean_service, limit, days,
     need = initial_schedule(arrivals_per_hour, mean_service, limit,
                             min_windows, max_windows)
     starts = staffing.cover(need, length)
+    report(1, starts)
 
     # Шаг 2: жадно добавляем смены туда, где превышение больше всего.
     while not acceptable(evaluate(starts)):
+        report(2, starts)
         if not add_shift(starts, evaluate(starts)):
             break
 
     feasible = acceptable(evaluate(starts))
+    report(2, starts)
 
     # Шаг 3: снимаем лишние смены, начиная с часов, где их больше всего.
     if feasible:
@@ -129,6 +144,7 @@ def plan_schedule(arrivals_per_hour, mean_service, limit, days,
                 if acceptable(evaluate(trial)):
                     starts = trial
                     improved = True
+                report(3, starts)
 
     # Шаг 4: проверка на независимой выборке клиентов.
     check_p95 = None
@@ -136,6 +152,7 @@ def plan_schedule(arrivals_per_hour, mean_service, limit, days,
         while True:
             main = evaluate(starts)
             other = evaluate(starts, CHECK_SAMPLE)
+            report(4, starts)
             if acceptable(main) and acceptable(other):
                 break
             # Худший час -- по большему из двух процентилей.
@@ -159,6 +176,7 @@ def plan_schedule(arrivals_per_hour, mean_service, limit, days,
             trial[hour] -= 1
             spare[hour] = all(acceptable(evaluate_windows(trial, s))
                               for s in samples)
+            report(4, starts)
 
     return Plan(windows, starts, evaluate(starts), feasible, len(cache),
                 check_p95, spare)
