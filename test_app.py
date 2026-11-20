@@ -1,5 +1,8 @@
 """Тесты веб-приложения через тестовый клиент Flask."""
+import os
 import re
+import sqlite3
+import tempfile
 import unittest
 
 from app import create_app
@@ -11,9 +14,10 @@ VALID = {
     "open_hour": "9",
     "arrivals": "20, 40, 20",
     "windows": "2, 3, 2",
+    "max_windows": "6",
+    "shift_hours": "1",
     "mean_service": "4",
     "days": "20",
-    "seed": "1",
     "wait_limit": "10",
     "window_cost": "500",
 }
@@ -58,6 +62,38 @@ class AppTest(unittest.TestCase):
         self.assertIn(b"data:image/svg+xml;base64,", page.data)
         self.assertIn("Норматив", page.get_data(as_text=True))
 
+    def test_same_input_gives_same_result(self):
+        # Выборка клиентов фиксирована: расчёт воспроизводим.
+        first, second = self.create(), self.create()
+        with self.app.app_context():
+            a = db.session.get(Scenario, first)
+            b = db.session.get(Scenario, second)
+            self.assertEqual(a.latest.mean_wait, b.latest.mean_wait)
+            self.assertEqual(a.latest.details_json, b.latest.details_json)
+        form = self.client.get("/scenarios/new").get_data(as_text=True)
+        self.assertNotIn("seed", form.lower())
+
+    def test_windows_above_room_rejected(self):
+        page = self.client.post("/scenarios/new",
+                                data={**VALID, "max_windows": "2"})
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("В помещении 2 окон", page.get_data(as_text=True))
+
+    def test_shifts_shown_and_paid(self):
+        # Окна 2, 3, 2 при сменах по 3 ч: нужно 3 сотрудника на весь день,
+        # оплачивается 9 ч, хотя окна открыты 7 ч.
+        scenario_id = self.create(shift_hours="3")
+        page = self.client.get(f"/scenarios/{scenario_id}")
+        text = page.get_data(as_text=True)
+        self.assertIn("3&nbsp;чел. 09:00–12:00", text)
+        self.assertIn("ещё 2&nbsp;ч", text)
+        with self.app.app_context():
+            scenario = db.session.get(Scenario, scenario_id)
+            self.assertEqual(scenario.paid_hours, 9)
+            run = scenario.latest
+            self.assertAlmostEqual(run.cost_per_day,
+                                   run.paid_hours * 500, places=6)
+
     def test_windows_count_must_match_hours(self):
         page = self.client.post("/scenarios/new",
                                 data={**VALID, "windows": "2, 3"})
@@ -93,6 +129,45 @@ class AppTest(unittest.TestCase):
         with self.app.app_context():
             new = db.session.get(Scenario, new_id)
             self.assertTrue(new.latest.meets_limit())
+            self.assertEqual(new.plan_source["windows"], [1, 1, 1])
+        # Страница объясняет, что изменилось и почему.
+        page = self.client.get(f"/scenarios/{new_id}").get_data(as_text=True)
+        self.assertIn("Что изменил подбор", page)
+        self.assertIn("норматив нарушался", page)
+
+    def test_optimize_respects_room(self):
+        # 40 чел/ч по 4 мин -- нужно хотя бы 3 окна, а в помещении 2.
+        source_id = self.create(windows="1, 1, 1", max_windows="2")
+        page = self.client.post(f"/scenarios/{source_id}/optimize",
+                                follow_redirects=True)
+        text = page.get_data(as_text=True)
+        self.assertIn("В помещении 2 окон", text)
+        self.assertIn("10:00–11:00", text)
+        with self.app.app_context():
+            newest = db.session.execute(
+                db.select(Scenario).order_by(Scenario.id.desc())).scalar()
+            self.assertLessEqual(max(newest.windows), 2)
+
+    def test_shortage_message_without_failing_hours(self):
+        # Нарушение могло быть только на проверочной выборке: в этом
+        # случае по основной все часы в норме, но сообщение должно быть.
+        from app import shortage_message
+        scenario_id = self.create(max_windows="3")
+        with self.app.app_context():
+            scenario = db.session.get(Scenario, scenario_id)
+            ok = shortage_message(scenario, [1.0, 2.0, 3.0])
+            bad = shortage_message(scenario, [1.0, 30.0, 3.0])
+        self.assertIn("в помещении 3 окон", ok)
+        self.assertIn("10:00–11:00", bad)
+
+    def test_edit_drops_plan_comparison(self):
+        source_id = self.create(windows="1, 1, 1")
+        response = self.client.post(f"/scenarios/{source_id}/optimize")
+        new_id = int(response.headers["Location"].rsplit("/", 1)[-1])
+        self.client.post(f"/scenarios/{new_id}/edit",
+                         data={**VALID, "windows": "3, 3, 3"})
+        page = self.client.get(f"/scenarios/{new_id}").get_data(as_text=True)
+        self.assertNotIn("Что изменил подбор", page)
 
     def test_compare(self):
         first, second = self.create(), self.create(windows="3, 3, 3")
@@ -130,6 +205,88 @@ class CsrfFlowTest(unittest.TestCase):
             page = self.client.get(url).get_data(as_text=True)
             self.assertIn("Демо: МФЦ с обеденным спадом", page, url)
             self.assertIn('class="num bad"', page, url)  # норматив нарушен
+
+
+class UpgradeSchemaTest(unittest.TestCase):
+    """База, созданная прежней версией (со столбцом seed, без смен)."""
+
+    OLD_SCHEMA = """
+        CREATE TABLE scenario (
+            id INTEGER NOT NULL PRIMARY KEY,
+            name VARCHAR(100) NOT NULL,
+            description VARCHAR(500) NOT NULL,
+            open_hour INTEGER NOT NULL,
+            arrivals_json TEXT NOT NULL,
+            windows_json TEXT NOT NULL,
+            mean_service FLOAT NOT NULL,
+            days INTEGER NOT NULL,
+            seed INTEGER NOT NULL,
+            wait_limit FLOAT NOT NULL,
+            window_cost FLOAT NOT NULL,
+            created_at DATETIME NOT NULL)"""
+
+    def setUp(self):
+        folder = tempfile.mkdtemp()
+        self.path = os.path.join(folder, "old.db")
+        self.addCleanup(lambda: (os.remove(self.path), os.rmdir(folder)))
+        with sqlite3.connect(self.path) as conn:
+            conn.execute(self.OLD_SCHEMA)
+            conn.execute(
+                "INSERT INTO scenario VALUES (1, 'Старый', '', 9, '[20, 40]',"
+                " '[2, 2]', 4.0, 20, 1, 10.0, 500.0, '2026-11-19 10:00:00')")
+        conn.close()
+
+    def make_app(self):
+        app = create_app({"TESTING": True, "WTF_CSRF_ENABLED": False,
+                          "RATELIMIT_ENABLED": False,
+                          "SQLALCHEMY_DATABASE_URI": f"sqlite:///{self.path}"})
+
+        def close():
+            with app.app_context():
+                db.session.remove()
+                db.engine.dispose()
+        self.addCleanup(close)
+        return app
+
+    def columns(self):
+        conn = sqlite3.connect(self.path)
+        try:
+            rows = conn.execute("PRAGMA table_info(scenario)")
+            return {row[1] for row in rows}
+        finally:
+            conn.close()
+
+    def test_old_database_upgraded(self):
+        client = self.make_app().test_client()
+        columns = self.columns()
+        self.assertNotIn("seed", columns)
+        self.assertTrue({"max_windows", "shift_hours",
+                         "plan_source_json"} <= columns)
+        # Старый сценарий открывается и пересчитывается с прежними
+        # значениями: 30 окон в помещении и смена 1 ч.
+        self.assertEqual(client.get("/scenarios/1").status_code, 200)
+        response = client.post("/scenarios/1/edit", data=VALID)
+        self.assertEqual(response.status_code, 302)
+        # Новые сценарии сохраняются (seed больше не нужен).
+        response = client.post("/scenarios/new", data=VALID)
+        self.assertEqual(response.status_code, 302)
+        # Повторный запуск ничего не ломает.
+        self.make_app()
+        self.assertEqual(columns, self.columns())
+
+    def test_second_worker_does_not_crash(self):
+        # Два процесса gunicorn: второй прочитал старую схему, а первый
+        # уже успел её изменить. Повтор изменений не должен падать.
+        from unittest import mock
+
+        from models import upgrade_schema
+        app = self.make_app()  # первый процесс: схема уже обновлена
+        stale = {"id", "name", "seed"}
+        with app.app_context(), mock.patch("models.scenario_columns",
+                                           return_value=stale):
+            upgrade_schema()  # все ALTER повторные -- ошибки не выходят
+        self.assertNotIn("seed", self.columns())
+        self.assertIn("shift_hours", self.columns())
 
 
 class LimitsTest(unittest.TestCase):

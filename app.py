@@ -16,8 +16,8 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 import charts
 from forms import ActionForm, ScenarioForm, parse_int_list
-from models import Run, Scenario, db
-from planner import plan_schedule
+from models import Run, Scenario, db, upgrade_schema
+from planner import MAX_WINDOWS, initial_schedule, plan_schedule
 from services import run_scenario
 
 bp = Blueprint("main", __name__)
@@ -37,9 +37,10 @@ DEMO_SCENARIO = {
     "windows": [3] * 8,
     "mean_service": 4.0,
     "days": 200,
-    "seed": 1,
     "wait_limit": 10.0,
     "window_cost": 500.0,
+    "max_windows": 6,
+    "shift_hours": 4,
 }
 
 
@@ -74,6 +75,7 @@ def create_app(test_config=None) -> Flask:
     db.init_app(app)
     with app.app_context():
         db.create_all()
+        upgrade_schema()  # база, созданная прежней версией приложения
 
     limiter.init_app(app)
     app.register_blueprint(bp)
@@ -98,7 +100,7 @@ def calculate(scenario: Scenario) -> None:
     """Запускает моделирование и сохраняет результат вместо старого."""
     summary, details = run_scenario(
         scenario.arrivals, scenario.windows, scenario.mean_service,
-        scenario.days, scenario.seed, scenario.window_cost)
+        scenario.days, scenario.window_cost, scenario.shift_hours)
     scenario.results.clear()  # старые результаты относятся к старым данным
     scenario.results.append(Run(**summary, details_json=json.dumps(details)))
 
@@ -111,9 +113,13 @@ def fill_from_form(scenario: Scenario, form: ScenarioForm) -> None:
     scenario.windows = parse_int_list(form.windows.data)
     scenario.mean_service = form.mean_service.data
     scenario.days = form.days.data
-    scenario.seed = form.seed.data
     scenario.wait_limit = form.wait_limit.data
     scenario.window_cost = form.window_cost.data
+    scenario.max_windows = form.max_windows.data
+    scenario.shift_hours = form.shift_hours.data
+    # Параметры изменили вручную -- сравнение с исходным сценарием
+    # подбора больше не относится к этому расписанию.
+    scenario.plan_source_json = None
 
 
 def form_data(scenario: Scenario) -> dict:
@@ -126,9 +132,10 @@ def form_data(scenario: Scenario) -> dict:
         "windows": ", ".join(map(str, scenario.windows)),
         "mean_service": scenario.mean_service,
         "days": scenario.days,
-        "seed": scenario.seed,
         "wait_limit": scenario.wait_limit,
         "window_cost": scenario.window_cost,
+        "max_windows": scenario.max_windows,
+        "shift_hours": scenario.shift_hours,
     }
 
 
@@ -215,6 +222,7 @@ def detail(scenario_id: int):
             details["histogram"], run.p_wait)
     return render_template("scenario_detail.html", scenario=scenario,
                            run=run, images=images,
+                           changes=plan_changes(scenario),
                            action_form=ActionForm())
 
 
@@ -257,16 +265,30 @@ def optimize(scenario_id: int):
         return redirect(url_for("main.detail", scenario_id=source.id))
     days = planning_days(source)
     started = time.perf_counter()
+    # Подбор идёт на основной выборке клиентов, а результат проверяется
+    # на второй, независимой выборке, чтобы расписание не было подогнано
+    # под случайности одной выборки.
     plan = plan_schedule(source.arrivals, source.mean_service,
-                         source.wait_limit, days, source.seed)
+                         source.wait_limit, days,
+                         max_windows=source.max_windows,
+                         shift_hours=source.shift_hours)
     result = Scenario(**{**form_data(source),
                          "arrivals": source.arrivals,
                          "windows": plan.windows,
                          "days": days})
     result.name = f"{source.name[:70]} (подобранное расписание)"
     result.description = (
-        f"Подобрано автоматически для сценария «{source.name}». "
-        f"Проверено расписаний: {plan.evaluations}.")[:500]
+        f"Подобрано автоматически для сценария «{source.name}» "
+        f"и проверено на второй, независимой выборке клиентов.")[:500]
+    run = source.latest
+    result.plan_source = {
+        "name": source.name,
+        "windows": source.windows,
+        "hourly_p95": [h["p95_wait"] for h in run.details["hourly"]],
+        "paid_hours": run.paid_hours,
+        "cost_per_day": run.cost_per_day,
+        "spare": plan.spare,
+    }
     calculate(result)
     db.session.add(result)
     db.session.commit()
@@ -275,13 +297,80 @@ def optimize(scenario_id: int):
         flash(f"Сценарий большой, поэтому подбор выполнен по {days} "
               f"прогонам вместо {source.days}.", "warning")
     if plan.feasible:
-        flash(f"Расписание подобрано за {elapsed:.1f} с: "
-              f"{result.window_hours} окно-часов вместо "
-              f"{source.window_hours}", "success")
+        flash(f"Расписание подобрано за {elapsed:.1f} с "
+              f"(проверено {plan.evaluations} вариантов). Что изменилось "
+              f"и почему — в таблице ниже.", "success")
     else:
-        flash("Норматив недостижим даже при максимальном числе окон. "
-              "Показано лучшее найденное расписание.", "warning")
+        # Норматив мог быть нарушен только на проверочной выборке,
+        # поэтому смотрим худшее из двух значений в каждом часе.
+        worst = plan.hourly_p95
+        if plan.check_p95:
+            worst = [max(a, b) for a, b in zip(worst, plan.check_p95)]
+        flash(shortage_message(source, worst), "warning")
     return redirect(url_for("main.detail", scenario_id=result.id))
+
+
+def shortage_message(source: Scenario, hourly_p95) -> str:
+    """Почему норматив недостижим: каких часов и скольких окон не хватает."""
+    limit = source.wait_limit
+    bad = [h for h, p95 in enumerate(hourly_p95) if p95 > limit]
+    if not bad:
+        return ("Норматив выполнить не удалось: в помещении "
+                f"{source.max_windows} окон. Показано лучшее найденное "
+                "расписание.")
+    labels = ", ".join(source.hour_labels[h] for h in bad)
+    text = (f"В помещении {source.max_windows} окон, и даже когда открыты "
+            f"все, норматив нарушен: {labels}.")
+    # Оценка снизу по формуле Эрланга: сколько окон нужно в этих часах
+    # без учёта очереди из соседних часов.
+    erlang = initial_schedule(source.arrivals, source.mean_service, limit)
+    need = max(erlang[h] for h in bad)
+    if need > source.max_windows:
+        more = "не меньше" if need < MAX_WINDOWS else "больше"
+        text += f" По формуле Эрланга там нужно {more} {need} окон."
+    else:
+        text += " Нужно больше окон, чем есть в помещении."
+    return text + " Показано лучшее найденное расписание."
+
+
+def plan_changes(scenario: Scenario) -> list | None:
+    """Строки таблицы «что изменил подбор»: по одной на час.
+
+    Причина: окно лишнее для норматива (подбор это проверил) -- значит,
+    его открыл сотрудник, вышедший на смену ради соседних часов; иначе,
+    если в этот час норматив нарушался, окно добавлено ради него; если
+    нет -- его потребовала очередь, переходящая из часа в час. Убрано
+    окно -- там был запас.
+    """
+    source = scenario.plan_source
+    run = scenario.latest
+    if not source or not run or len(source["windows"]) != scenario.hours:
+        return None
+    limit = scenario.wait_limit
+    spare = source.get("spare") or [False] * scenario.hours
+    rows = []
+    for h, label in enumerate(scenario.hour_labels):
+        before, after = source["windows"][h], scenario.windows[h]
+        p95_before = source["hourly_p95"][h]
+        p95_after = run.details["hourly"][h]["p95_wait"]
+        if after > before:
+            if spare[h]:
+                reason = (f"смена длится {scenario.shift_length} ч: "
+                          f"сотрудник уже на месте")
+            elif p95_before > limit:
+                reason = "норматив нарушался"
+            elif h and source["hourly_p95"][h - 1] > limit:
+                reason = "очередь переходит из предыдущего часа"
+            else:
+                reason = "очередь из соседних часов"
+        elif after < before:
+            reason = "был запас"
+        else:
+            reason = ""
+        rows.append({"label": label, "before": before, "after": after,
+                     "p95_before": p95_before, "p95_after": p95_after,
+                     "reason": reason})
+    return rows
 
 
 @bp.route("/compare")

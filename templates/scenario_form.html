@@ -13,21 +13,22 @@
     {{ render_field(form.description, rows=2) }}
   </fieldset>
   <fieldset>
-    <legend>Поток клиентов и расписание окон</legend>
+    <legend>Клиенты</legend>
     {{ render_field(form.open_hour) }}
     {{ render_field(form.arrivals) }}
-    {{ render_field(form.windows) }}
-  </fieldset>
-  <fieldset>
-    <legend>Параметры модели</legend>
     {{ render_field(form.mean_service) }}
-    {{ render_field(form.days) }}
-    {{ render_field(form.seed) }}
   </fieldset>
   <fieldset>
-    <legend>Норматив и экономика</legend>
-    {{ render_field(form.wait_limit) }}
+    <legend>Окна и сотрудники</legend>
+    {{ render_field(form.windows) }}
+    {{ render_field(form.max_windows) }}
+    {{ render_field(form.shift_hours) }}
     {{ render_field(form.window_cost) }}
+  </fieldset>
+  <fieldset>
+    <legend>Норматив и точность</legend>
+    {{ render_field(form.wait_limit) }}
+    {{ render_field(form.days) }}
   </fieldset>
   <div class="actions">
     {{ form.submit(class_="btn btn--primary") }}

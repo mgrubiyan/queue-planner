@@ -45,6 +45,16 @@ class ScenarioForm(RussianForm):
         default="3, 3, 3, 3, 3, 3, 3, 3",
         description="Столько же чисел, сколько часов в потоке",
         validators=[DataRequired()])
+    max_windows = IntegerField(
+        "Окон в помещении", default=6,
+        description="Больше окон одновременно не открыть — подбор "
+                    "расписания тоже не выйдет за этот предел",
+        validators=[InputRequired(), NumberRange(1, MAX_WINDOWS)])
+    shift_hours = IntegerField(
+        "Длина смены сотрудника, ч", default=4,
+        description="Сотрудник выходит на смену целиком и получает оплату "
+                    "за все её часы. 1 — почасовой график",
+        validators=[InputRequired(), NumberRange(1, MAX_HOURS)])
     mean_service = FloatField(
         "Среднее время обслуживания, мин", default=4.0,
         validators=[InputRequired(), NumberRange(0.5, 60)])
@@ -52,16 +62,12 @@ class ScenarioForm(RussianForm):
         "Число прогонов (дней)", default=200,
         description="Больше прогонов — точнее результат, но дольше расчёт",
         validators=[InputRequired(), NumberRange(10, 500)])
-    seed = IntegerField(
-        "Seed генератора", default=1,
-        description="Одинаковый seed даёт одинаковый результат",
-        validators=[InputRequired(), NumberRange(0, 999_999)])
     wait_limit = FloatField(
         "Норматив ожидания, мин", default=10.0,
         description="95 % клиентов в каждый час должны ждать не дольше",
         validators=[InputRequired(), NumberRange(0.5, 120)])
     window_cost = FloatField(
-        "Стоимость часа работы окна, руб.", default=500.0,
+        "Оплата часа работы сотрудника, руб.", default=500.0,
         validators=[InputRequired(), NumberRange(0, 100_000)])
     submit = SubmitField("Сохранить и рассчитать")
 
@@ -83,6 +89,10 @@ class ScenarioForm(RussianForm):
         if any(v < 0 or v > MAX_WINDOWS for v in values):
             raise ValidationError(
                 f"Число окон должно быть от 0 до {MAX_WINDOWS}")
+        room = self.max_windows.data
+        if room is not None and any(v > room for v in values):
+            raise ValidationError(
+                f"В помещении {room} окон — больше открыть нельзя")
         try:
             hours = len(parse_int_list(self.arrivals.data))
         except ValidationError:
