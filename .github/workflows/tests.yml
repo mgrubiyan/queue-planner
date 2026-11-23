@@ -1,0 +1,71 @@
+# Проверка на каждый pull request и push в main: модульные тесты
+# и синтаксис JavaScript. Python -- той же версии, что в Dockerfile.
+# После push в main (или кнопки «Run workflow») и успешных тестов --
+# деплой на сервер (см. deploy/README.md).
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Устаревшие проверки pull request отменяются, а запуски на main --
+# нет: прерванный деплой оставил бы сервер на полпути.
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Unit tests
+        run: python -m unittest -v
+
+      - name: JavaScript syntax
+        run: for file in static/*.js; do node --check "$file"; done
+
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
+    steps:
+      # Ключ на сервере ограничен одной командой (deploy.sh), поэтому
+      # команду здесь не передаём: сервер запустит скрипт сам.
+      - name: Run deploy.sh on the server
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -T -i ~/.ssh/deploy_key -o IdentitiesOnly=yes \
+              -o StrictHostKeyChecking=yes -o BatchMode=yes \
+              deploy@46.17.99.251
+
+      - name: Check the site responds
+        run: |
+          curl --fail --silent --show-error --output /dev/null \
+               --retry 10 --retry-delay 3 --retry-all-errors \
+               https://okoshko.mgrubiyan.ru/
