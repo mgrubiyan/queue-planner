@@ -1,0 +1,36 @@
+# Проверка на каждый pull request и push в main: модульные тесты
+# и синтаксис JavaScript. Python -- той же версии, что в Dockerfile.
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Unit tests
+        run: python -m unittest -v
+
+      - name: JavaScript syntax
+        run: for file in static/*.js; do node --check "$file"; done
