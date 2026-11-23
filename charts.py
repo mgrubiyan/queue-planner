@@ -56,12 +56,16 @@ def hourly_chart(hourly: list, open_hour: int, limit: float,
     x = range(len(hourly))
     ax.bar([i - 0.2 for i in x], [h["mean_wait"] for h in hourly], 0.4,
            color=MEAN_COLOR, label="среднее")
-    yerr = [e or 0.0 for e in errors] if errors else None
+    p95 = [h["p95_wait"] for h in hourly]
+    yerr = None
+    if errors:
+        upper = [e or 0.0 for e in errors]
+        # Нижний «ус» не уходит ниже нуля: ожидание не бывает отрицательным.
+        yerr = [[min(e, v) for e, v in zip(upper, p95)], upper]
     label = "95 % клиентов ждут не дольше"
     if yerr:
         label += " (± погрешность)"
-    ax.bar([i + 0.2 for i in x], [h["p95_wait"] for h in hourly], 0.4,
-           color=P95_COLOR, label=label,
+    ax.bar([i + 0.2 for i in x], p95, 0.4, color=P95_COLOR, label=label,
            yerr=yerr, capsize=3,
            error_kw={"ecolor": "#1d2733", "elinewidth": 1})
     ax.axhline(limit, color=LIMIT_COLOR, linestyle="--",
