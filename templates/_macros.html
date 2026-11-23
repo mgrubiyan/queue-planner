@@ -30,7 +30,7 @@
             <td class="nowrap">{{ '%02d:00–%02d:00' % (s.open_hour, s.close_hour) }}</td>
             <td class="num">{{ run.paid_hours|num if run else s.paid_hours }}</td>
             {% if run %}
-              <td class="num {{ 'good' if run.meets_limit() else 'bad' }}">{{ run.worst_hourly_p95|num }}</td>
+              <td class="num {{ 'good' if run.meets_limit() else 'bad' }}">{{ run.worst_hourly_p95|wait(s.wait_limit) }}</td>
             {% else %}
               <td class="num">—</td>
             {% endif %}

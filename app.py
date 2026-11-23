@@ -7,6 +7,7 @@
 import json
 import os
 import queue
+import secrets
 import threading
 import time
 
@@ -16,10 +17,11 @@ from flask import (Blueprint, Flask, Response, abort, current_app, flash,
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm import selectinload
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 import charts
-from forms import ActionForm, ScenarioForm, parse_int_list
+from forms import ActionForm, ScenarioForm, parse_int_list, plural
 from models import Run, Scenario, db, upgrade_schema
 from planner import MAX_WINDOWS, initial_schedule, plan_schedule
 from services import run_scenario
@@ -27,10 +29,20 @@ from services import run_scenario
 bp = Blueprint("main", __name__)
 
 # Сайт открыт всем, поэтому изменяющие запросы ограничены по IP-адресу.
-# Счётчики хранятся в памяти процесса: для учебного сервиса этого хватает.
+# Счётчики хранятся в памяти процесса. На сервере процесс gunicorn один
+# (несколько потоков, см. Dockerfile), поэтому лимиты действуют точно.
 limiter = Limiter(get_remote_address, storage_uri="memory://")
 WRITE_LIMIT = "30 per minute"
 OPTIMIZE_LIMIT = "5 per minute"
+
+# Подбор занимает процессор на секунды. Одновременно идёт один подбор:
+# второй пользователь сразу получает объяснение, а сайт тем временем
+# продолжает отвечать на остальные запросы.
+PLANNER_SLOT = threading.BoundedSemaphore(1)
+BUSY_MESSAGE = ("Сервер сейчас подбирает расписание для другого "
+                "пользователя. Попробуйте через минуту.")
+# Сколько сценариев можно сравнить сразу: график растёт с каждым.
+MAX_COMPARE = 12
 
 DEMO_SCENARIO = {
     "name": "Демо: МФЦ с обеденным спадом",
@@ -51,8 +63,11 @@ DEMO_SCENARIO = {
 def create_app(test_config=None) -> Flask:
     app = Flask(__name__, instance_relative_config=True)
     os.makedirs(app.instance_path, exist_ok=True)
+    # Без SECRET_KEY берётся случайный ключ, а не известный всем: подделать
+    # токены форм нельзя, но после перезапуска открытые формы устареют.
+    secret_key = os.environ.get("SECRET_KEY")
     app.config.from_mapping(
-        SECRET_KEY=os.environ.get("SECRET_KEY", "dev-only-change-me"),
+        SECRET_KEY=secret_key or secrets.token_hex(32),
         SQLALCHEMY_DATABASE_URI="sqlite:///"
         + os.path.join(app.instance_path, "queue.db"),
         # Сообщения об ошибках форм берём из встроенного перевода WTForms.
@@ -70,6 +85,9 @@ def create_app(test_config=None) -> Flask:
     )
     if test_config:
         app.config.update(test_config)
+    if not secret_key and not app.testing:
+        app.logger.warning("SECRET_KEY не задан: используется случайный "
+                           "ключ, после перезапуска формы устареют")
 
     # За обратным прокси (Caddy) настоящий IP клиента приходит
     # в заголовке X-Forwarded-For; без этого лимиты считались бы для прокси.
@@ -78,21 +96,34 @@ def create_app(test_config=None) -> Flask:
 
     db.init_app(app)
     with app.app_context():
-        try:
-            db.create_all()
-        except OperationalError:
-            # На сервере два процесса gunicorn создают таблицы одновременно:
-            # другой процесс успел первым. Повторный вызов увидит таблицы
-            # и создаст только недостающие.
-            db.create_all()
+        create_tables()
         upgrade_schema()  # база, созданная прежней версией приложения
 
     limiter.init_app(app)
     app.register_blueprint(bp)
     app.add_template_filter(format_number, "num")
+    app.add_template_filter(format_wait, "wait")
     for code, message in ERROR_MESSAGES.items():
         app.register_error_handler(code, error_page(code, message))
     return app
+
+
+def create_tables(attempts: int = 10) -> None:
+    """db.create_all() с повтором.
+
+    SQLite создаёт таблицы по одной, а несколько процессов gunicorn
+    (например, --workers 2) делают это одновременно. Если другой процесс
+    успел создать таблицу первым, create_all падает; через мгновение
+    повторяем -- он увидит готовые таблицы и создаст только недостающие.
+    """
+    for attempt in range(attempts):
+        try:
+            db.create_all()
+            return
+        except OperationalError:
+            if attempt == attempts - 1:
+                raise
+            time.sleep(0.1)
 
 
 # Страницы ошибок на русском вместо стандартных английских страниц Flask.
@@ -117,6 +148,17 @@ def format_number(value, digits: int = 1) -> str:
     """12345.678 -> '12 345,7' (русский формат чисел)."""
     text = f"{value:,.{digits}f}"
     return text.replace(",", " ").replace(".", ",")
+
+
+def format_wait(value, limit) -> str:
+    """Время ожидания рядом с нормативом: обычно один знак после запятой,
+    но если округление скрыло бы превышение (10,04 при нормативе 10 --
+    это «10,0», хотя норматив нарушен), то столько знаков, чтобы
+    превышение было видно (не больше трёх)."""
+    digits = 1
+    while value > limit and round(value, digits) <= limit and digits < 3:
+        digits += 1
+    return format_number(value, digits)
 
 
 def calculate(scenario: Scenario) -> None:
@@ -162,8 +204,11 @@ def form_data(scenario: Scenario) -> dict:
     }
 
 
-def all_scenarios() -> list:
-    query = db.select(Scenario).order_by(Scenario.created_at.desc())
+def all_scenarios(limit=None) -> list:
+    # Результаты загружаются одним запросом сразу для всех сценариев,
+    # а не отдельным запросом на каждую строку таблицы.
+    query = (db.select(Scenario).order_by(Scenario.created_at.desc())
+             .options(selectinload(Scenario.results)).limit(limit))
     return db.session.execute(query).scalars().all()
 
 
@@ -190,7 +235,7 @@ def planning_days(scenario: Scenario) -> int:
 
 @bp.route("/")
 def index():
-    return render_template("index.html", scenarios=all_scenarios()[:5],
+    return render_template("index.html", scenarios=all_scenarios(limit=5),
                            action_form=ActionForm())
 
 
@@ -312,8 +357,17 @@ def optimize(scenario_id: int):
         return redirect(url_for("main.detail", scenario_id=source.id))
     if live:
         return stream_plan(source)
-    started = time.perf_counter()
-    plan = plan_schedule(**planner_args(source))
+    if not PLANNER_SLOT.acquire(blocking=False):
+        flash(BUSY_MESSAGE, "warning")
+        return redirect(url_for("main.detail", scenario_id=source.id))
+    try:
+        started = time.perf_counter()
+        plan = plan_schedule(**planner_args(source))
+    finally:
+        PLANNER_SLOT.release()
+    # Пока шёл подбор, другие пользователи могли добавить сценарии.
+    if scenario_limit_reached():
+        return redirect(url_for("main.detail", scenario_id=source.id))
     result = save_plan(source, plan, time.perf_counter() - started)
     return redirect(url_for("main.detail", scenario_id=result.id))
 
@@ -399,9 +453,11 @@ def stream_plan(source: Scenario) -> Response:
     events = queue.Queue()
     stop = threading.Event()
     args = planner_args(source)
-    # Генератор работает в новом контексте приложения со своей сессией
-    # базы данных, поэтому сценарий там читается заново по id.
-    source_id = source.id
+    # Когда функция маршрута вернула ответ, Flask-SQLAlchemy закрыл сессию
+    # запроса, и объекты из неё больше не подгружают связанные данные.
+    # Поэтому в генераторе сценарий читается заново -- по id и времени
+    # создания (id удалённого сценария SQLite может выдать новому).
+    source_key = (source.id, source.created_at)
 
     def on_progress(state):
         if stop.is_set():
@@ -419,6 +475,11 @@ def stream_plan(source: Scenario) -> Response:
 
     @stream_with_context
     def generate():
+        # Место для подбора занимается здесь, а не в функции маршрута:
+        # тогда оно гарантированно освобождается в finally ниже.
+        if not PLANNER_SLOT.acquire(blocking=False):
+            yield sse("failed", {"message": BUSY_MESSAGE})
+            return
         started = time.perf_counter()
         threading.Thread(target=work, daemon=True).start()
         try:
@@ -435,10 +496,19 @@ def stream_plan(source: Scenario) -> Response:
                     break
                 yield sse("progress", value)
             yield sse("progress", {"step": 5})
-            current = db.session.get(Scenario, source_id)
-            if current is None:  # исходный сценарий успели удалить
-                yield sse("failed", {"message": "Исходный сценарий удалён, "
-                                                "результат не сохранён."})
+            # Отмену в последний момент видно только по неудачной записи
+            # в закрытое соединение: первая запись после закрытия ещё
+            # проходит (в ответ на неё браузер сбрасывает соединение),
+            # следующая -- уже нет. Поэтому перед сохранением пишем дважды
+            # с паузой; если браузер ушёл, генератор закроется на второй
+            # записи и сценарий не сохранится.
+            for _ in range(2):
+                time.sleep(0.15)
+                yield ": saving\n\n"
+            current = db.session.get(Scenario, source_key[0])
+            problem = stale_source_message(current, source_key, args)
+            if problem:
+                yield sse("failed", {"message": problem})
                 return
             result = save_plan(current, value, time.perf_counter() - started)
             yield sse("done", {"url": url_for("main.detail",
@@ -449,30 +519,52 @@ def stream_plan(source: Scenario) -> Response:
                                             "Попробуйте ещё раз."})
         finally:
             stop.set()
+            PLANNER_SLOT.release()
 
     return Response(generate(), mimetype="text/event-stream",
                     headers={"Cache-Control": "no-cache",
                              "X-Accel-Buffering": "no"})
 
 
+def stale_source_message(current, key, args):
+    """Почему подобранное расписание нельзя сохранить (или None).
+
+    Подбор шёл по параметрам, снятым до его начала. Если за это время
+    исходный сценарий удалили или изменили, расписание к нему не подходит.
+    """
+    if current is None or current.created_at != key[1]:
+        return "Исходный сценарий удалён, результат не сохранён."
+    if planner_args(current) != args:
+        return ("Исходный сценарий изменили во время подбора, результат "
+                "не сохранён. Запустите подбор ещё раз.")
+    if scenario_limit_reached(notify=False):  # пока шёл подбор
+        return LIMIT_MESSAGE
+    return None
+
+
 def shortage_message(source: Scenario, hourly_p95) -> str:
     """Почему норматив недостижим: каких часов и скольких окон не хватает."""
     limit = source.wait_limit
+    room = f"{source.max_windows} {plural(source.max_windows)}"
     bad = [h for h, p95 in enumerate(hourly_p95) if p95 > limit]
     if not bad:
-        return ("Норматив выполнить не удалось: в помещении "
-                f"{source.max_windows} окон. Показано лучшее найденное "
-                "расписание.")
+        return (f"Норматив выполнить не удалось: в помещении {room}. "
+                "Показано лучшее найденное расписание.")
     labels = ", ".join(source.hour_labels[h] for h in bad)
-    text = (f"В помещении {source.max_windows} окон, и даже когда открыты "
-            f"все, норматив нарушен: {labels}.")
+    text = (f"В помещении {room}, и даже когда открыты все, "
+            f"норматив нарушен: {labels}.")
     # Оценка снизу по формуле Эрланга: сколько окон нужно в этих часах
-    # без учёта очереди из соседних часов.
-    erlang = initial_schedule(source.arrivals, source.mean_service, limit)
+    # без учёта очереди из соседних часов. Потолок на одно окно выше
+    # MAX_WINDOWS: так видно, хватает ли ровно MAX_WINDOWS окон.
+    erlang = initial_schedule(source.arrivals, source.mean_service, limit,
+                              max_windows=MAX_WINDOWS + 1)
     need = max(erlang[h] for h in bad)
-    if need > source.max_windows:
-        more = "не меньше" if need < MAX_WINDOWS else "больше"
-        text += f" По формуле Эрланга там нужно {more} {need} окон."
+    if need > MAX_WINDOWS:
+        text += (" По формуле Эрланга там нужно больше "
+                 f"{MAX_WINDOWS} {plural(MAX_WINDOWS)}.")
+    elif need > source.max_windows:
+        text += (" По формуле Эрланга там нужно не меньше "
+                 f"{need} {plural(need)}.")
     else:
         text += " Нужно больше окон, чем есть в помещении."
     return text + " Показано лучшее найденное расписание."
@@ -523,6 +615,12 @@ def compare():
     scenarios = all_scenarios()
     chosen_ids = set(request.args.getlist("ids", type=int))
     chosen = [s for s in scenarios if s.id in chosen_ids and s.latest]
+    # График растёт с каждым сценарием: без потолка один запрос
+    # с сотнями id занимал бы сервер на секунды.
+    too_many = len(chosen) > MAX_COMPARE
+    if too_many:
+        chosen = chosen[:MAX_COMPARE]
+        chosen_ids = {s.id for s in chosen}
     image = None
     if chosen:
         image = charts.compare_chart(
@@ -531,7 +629,8 @@ def compare():
             [s.latest.cost_per_day for s in chosen])
     return render_template("compare.html", scenarios=scenarios,
                            chosen=chosen, chosen_ids=chosen_ids,
-                           image=image)
+                           image=image, too_many=too_many,
+                           max_compare=MAX_COMPARE)
 
 
 if __name__ == "__main__":
