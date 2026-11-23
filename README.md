@@ -35,7 +35,7 @@ flask --app app run                # или: python app.py
 ## Проверки
 
 ```bash
-python -m unittest -v      # 53 теста: модель, смены, подбор, веб-приложение
+python -m unittest -v      # 65 тестов: модель, смены, подбор, веб-приложение
 python validate.py         # сверка модели с формулой Эрланга C (~15 с)
 ```
 

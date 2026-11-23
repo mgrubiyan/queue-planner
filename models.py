@@ -5,7 +5,9 @@ Run      -- результаты расчёта сценария. При изм�
             результаты удаляются и считаются заново.
 """
 import json
+import re
 from datetime import datetime
+from functools import cached_property
 
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy.exc import OperationalError
@@ -30,6 +32,10 @@ def scenario_columns() -> set:
         return {row[1] for row in rows}
 
 
+# Ошибки SQLite, когда то же изменение схемы уже сделал другой процесс.
+SCHEMA_RACE = re.compile(r"duplicate column name|no such column")
+
+
 def upgrade_schema() -> None:
     """Приводит существующую базу SQLite к текущим моделям.
 
@@ -48,10 +54,13 @@ def upgrade_schema() -> None:
         try:
             with db.engine.begin() as conn:
                 conn.exec_driver_sql(sql)
-        except OperationalError:
-            # На сервере работают два процесса gunicorn, и оба вызывают
-            # эту функцию при запуске: изменение уже мог сделать другой.
-            pass
+        except OperationalError as error:
+            # Если процессов несколько (например, gunicorn с --workers 2),
+            # изменение уже мог сделать другой. Любая другая ошибка --
+            # настоящая: без неё база осталась бы в старом виде, и каждое
+            # сохранение падало бы позже с непонятной ошибкой.
+            if not SCHEMA_RACE.search(str(error.orig)):
+                raise
 
 
 class Scenario(db.Model):
@@ -176,11 +185,14 @@ class Run(db.Model):
 
     scenario = db.relationship("Scenario", back_populates="results")
 
-    @property
+    # Результаты не меняются после расчёта (при правке сценария они
+    # создаются заново), поэтому разобранный JSON запоминается: в списке
+    # сценариев к нему обращаются по нескольку раз на строку.
+    @cached_property
     def details(self) -> dict:
         return json.loads(self.details_json)
 
-    @property
+    @cached_property
     def worst_hourly_p95(self) -> float:
         """Норматив проверяется по каждому часу, поэтому важен худший."""
         hourly = self.details["hourly"]
