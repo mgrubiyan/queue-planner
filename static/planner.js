@@ -19,8 +19,14 @@
   const WINDOW_FORMS = ["окно", "окна", "окон"];
   const HOUR_FORMS = ["окно-час", "окно-часа", "окно-часов"];
   const IN_HOURS = ["часе", "часах", "часах"]; // «в 1 часе», «в 5 часах»
-  const NETWORK_ERROR ="Связь с сервером прервалась. Можно подобрать " +
+  const NETWORK_ERROR = "Связь с сервером прервалась. Можно подобрать " +
                         "расписание без окна прогресса.";
+  // Связь оборвалась, когда сервер уже сохранял результат: повторный
+  // подбор создал бы второй такой же сценарий.
+  const SAVE_UNKNOWN = "Связь с сервером прервалась во время сохранения. " +
+                       "Скорее всего, результат уже есть в списке " +
+                       "сценариев — проверьте его, прежде чем запускать " +
+                       "подбор снова.";
   const decimal = new Intl.NumberFormat("ru-RU", {
     minimumFractionDigits: 1, maximumFractionDigits: 1,
   });
@@ -28,7 +34,10 @@
 
   function setup(form) {
     const dialog = document.getElementById(form.dataset.plan);
+    // requestSubmit нужен кнопке «Подобрать без окна прогресса»
+    // (в Safari он появился позже, чем остальное).
     if (!dialog || typeof dialog.showModal !== "function" ||
+        typeof form.requestSubmit !== "function" ||
         !window.fetch || !window.TextDecoderStream) {
       return; // остаётся обычная отправка формы
     }
@@ -72,14 +81,19 @@
       stop();
       dialog.close();
     });
-    // Кнопка «Назад» может вернуть страницу из кеша с открытым окном.
+    // Окно может закрыться и в обход stop(): например, браузер закрывает
+    // его по второму Escape подряд, не спрашивая страницу. Запуск тогда
+    // сбрасывается, иначе кнопка подбора перестала бы работать.
+    dialog.addEventListener("close", () => {
+      if (run && run.state !== "done") stop();
+    });
+    // Кнопка «Назад» может вернуть страницу из кеша с открытым окном
+    // или с запуском, который уже открыл страницу результата.
     window.addEventListener("pageshow", (event) => {
       if (!event.persisted) return;
       form.dataset.plan = dialog.id;
-      if (dialog.open) {
-        stop();
-        dialog.close();
-      }
+      stop();
+      if (dialog.open) dialog.close();
     });
 
     function start() {
@@ -95,9 +109,14 @@
       const current = run;
       stream(current).catch((error) => {
         if (run === current && error.name !== "AbortError") {
-          fail(NETWORK_ERROR, "plain");
+          connectionLost(current);
         }
       });
+    }
+
+    function connectionLost(current) {
+      if (current.step === 5) fail(SAVE_UNKNOWN, "list");
+      else fail(NETWORK_ERROR, "plain");
     }
 
     // Отмена: обрыв соединения останавливает подбор и на сервере.
@@ -162,7 +181,7 @@
       }
       // Поток закончился без done или failed: соединение оборвалось.
       if (run === current && current.state === "working") {
-        fail(NETWORK_ERROR, "plain");
+        connectionLost(current);
       }
     }
 
@@ -295,7 +314,8 @@
     }
 
     // kind: "plain" -- предложить обычную отправку формы,
-    // "reload" -- обновить страницу; без kind -- только «Закрыть».
+    // "reload" -- обновить страницу, "list" -- открыть список сценариев;
+    // без kind -- только «Закрыть».
     function fail(message, kind) {
       if (!run) return;
       run.state = "error";
@@ -319,13 +339,18 @@
         });
       } else if (kind === "reload") {
         extraButton("Обновить страницу", () => window.location.reload());
+      } else if (kind === "list") {
+        extraButton("Открыть список сценариев",
+                    () => window.location.assign(dialog.dataset.listUrl));
       }
     }
 
     async function failByStatus(response) {
       if (response.status === 429) {
-        fail("Слишком много запросов: подбор можно запускать не чаще " +
-             "5 раз в минуту. Подождите минуту и попробуйте снова.");
+        // Число запросов в минуту задаёт сервер (OPTIMIZE_LIMIT в app.py),
+        // поэтому здесь его не повторяем.
+        fail("Слишком много запросов на подбор. Подождите минуту " +
+             "и попробуйте снова.");
       } else if (response.status === 400) {
         fail("Страница устарела. Обновите её и запустите подбор ещё раз.",
              "reload");

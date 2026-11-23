@@ -11,6 +11,16 @@ MAX_HOURS = 14       # максимальная длительность раб�
 MAX_ARRIVALS = 200   # максимум клиентов в час (ограничивает время расчёта)
 
 
+def plural(n: int, forms=("окно", "окна", "окон")) -> str:
+    """Слово в нужной форме для числа: 1 окно, 2 окна, 5 окон, 21 окно."""
+    one, few, many = forms
+    if n % 10 == 1 and n % 100 != 11:
+        return one
+    if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14:
+        return few
+    return many
+
+
 def parse_int_list(text: str) -> list:
     """'20, 30; 40' -> [20, 30, 40]. Ошибка формата -> ValidationError."""
     parts = [p.strip() for p in (text or "").replace(";", ",").split(",")]
@@ -92,7 +102,8 @@ class ScenarioForm(RussianForm):
         room = self.max_windows.data
         if room is not None and any(v > room for v in values):
             raise ValidationError(
-                f"В помещении {room} окон — больше открыть нельзя")
+                f"В помещении {room} {plural(room)} — больше открыть "
+                "нельзя")
         try:
             hours = len(parse_int_list(self.arrivals.data))
         except ValidationError:

@@ -113,6 +113,10 @@ def compare_chart(names: list, p95: list, costs: list) -> str:
     y = range(len(names))
     left.barh(list(y), p95, height=0.6, color=P95_COLOR)
     left.set_yticks(list(y), names)
+    # Названия вводят пользователи: «$» в них -- обычный символ, а не
+    # начало формулы matplotlib (иначе «$\foo$» уронил бы страницу).
+    for label in left.get_yticklabels():
+        label.set_parse_math(False)
     left.invert_yaxis()
     left.set_xlabel("худший час: 95 % ждут не дольше, мин")
     left.grid(axis="x", alpha=0.3)

@@ -8,7 +8,7 @@
 
 ```
 браузер --HTTPS--> Caddy (80/443) --HTTP, сеть web--> queue-planner:8000
-                                                      (gunicorn, 2 процесса)
+                                                      (gunicorn, 4 потока)
                                                            |
                                                      том data: queue.db
 ```

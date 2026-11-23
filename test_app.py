@@ -77,7 +77,7 @@ class AppTest(unittest.TestCase):
         page = self.client.post("/scenarios/new",
                                 data={**VALID, "max_windows": "2"})
         self.assertEqual(page.status_code, 200)
-        self.assertIn("В помещении 2 окон", page.get_data(as_text=True))
+        self.assertIn("В помещении 2 окна", page.get_data(as_text=True))
 
     def test_shifts_shown_and_paid(self):
         # Окна 2, 3, 2 при сменах по 3 ч: нужно 3 сотрудника на весь день,
@@ -141,7 +141,7 @@ class AppTest(unittest.TestCase):
         page = self.client.post(f"/scenarios/{source_id}/optimize",
                                 follow_redirects=True)
         text = page.get_data(as_text=True)
-        self.assertIn("В помещении 2 окон", text)
+        self.assertIn("В помещении 2 окна", text)
         self.assertIn("10:00–11:00", text)
         with self.app.app_context():
             newest = db.session.execute(
@@ -157,8 +157,74 @@ class AppTest(unittest.TestCase):
             scenario = db.session.get(Scenario, scenario_id)
             ok = shortage_message(scenario, [1.0, 2.0, 3.0])
             bad = shortage_message(scenario, [1.0, 30.0, 3.0])
-        self.assertIn("в помещении 3 окон", ok)
+        self.assertIn("в помещении 3 окна", ok)
         self.assertIn("10:00–11:00", bad)
+
+    def test_shortage_when_exactly_max_windows_needed(self):
+        # 105 чел/ч по 15 мин: по Эрлангу нужно ровно 30 окон -- это
+        # «не меньше 30», а не «больше 30».
+        from app import shortage_message
+        scenario_id = self.create(arrivals="105", windows="6",
+                                  mean_service="15")
+        with self.app.app_context():
+            scenario = db.session.get(Scenario, scenario_id)
+            text = shortage_message(scenario, [30.0])
+        self.assertIn("В помещении 6 окон", text)
+        self.assertIn("нужно не меньше 30 окон", text)
+
+    def test_plural(self):
+        from forms import plural
+        words = {n: plural(n) for n in (1, 2, 5, 11, 12, 21, 22, 25, 111)}
+        self.assertEqual(words, {1: "окно", 2: "окна", 5: "окон",
+                                 11: "окон", 12: "окон", 21: "окно",
+                                 22: "окна", 25: "окон", 111: "окон"})
+
+    def test_wait_shows_hidden_violation(self):
+        from app import format_wait
+        self.assertEqual(format_wait(10.04, 10), "10,04")
+        self.assertEqual(format_wait(10.004, 10), "10,004")
+        self.assertEqual(format_wait(9.96, 10), "10,0")
+        self.assertEqual(format_wait(12.34, 10), "12,3")
+
+    def test_compare_name_with_dollar_signs(self):
+        # «$» в названии -- не формула matplotlib.
+        scenario_id = self.create(name=r"Касса $\foo$ и $x^$")
+        page = self.client.get(f"/compare?ids={scenario_id}")
+        self.assertEqual(page.status_code, 200)
+
+    def test_compare_capped(self):
+        from unittest import mock
+        ids = [self.create(name=f"Пункт {n}") for n in range(3)]
+        query = "&".join(f"ids={i}" for i in ids)
+        with mock.patch("app.MAX_COMPARE", 2):
+            page = self.client.get(f"/compare?{query}")
+        text = page.get_data(as_text=True)
+        self.assertIn("не больше 2 сценариев", text)
+        self.assertEqual(text.count('type="checkbox" name="ids"'), 3)
+        self.assertEqual(text.count(" checked"), 2)
+
+    def test_one_planner_at_a_time(self):
+        # Пока идёт чужой подбор, второй сразу получает объяснение,
+        # а не занимает ещё один поток сервера.
+        from app import PLANNER_SLOT
+        source_id = self.create(windows="1, 1, 1")
+        PLANNER_SLOT.acquire()
+        try:
+            plain = self.client.post(f"/scenarios/{source_id}/optimize",
+                                     follow_redirects=True)
+            live = self.client.post(
+                f"/scenarios/{source_id}/optimize",
+                headers={"Accept": "text/event-stream"})
+            live_text = live.get_data(as_text=True)
+        finally:
+            PLANNER_SLOT.release()
+        self.assertIn("для другого пользователя",
+                      plain.get_data(as_text=True))
+        self.assertIn("event: failed", live_text)
+        self.assertIn("для другого пользователя", live_text)
+        with self.app.app_context():
+            count = db.session.scalar(db.select(db.func.count(Scenario.id)))
+        self.assertEqual(count, 1)
 
     def test_optimize_streams_progress(self):
         # Так подбор запускает окно прогресса (static/planner.js).
@@ -354,6 +420,85 @@ class UpgradeSchemaTest(unittest.TestCase):
         self.assertNotIn("seed", self.columns())
         self.assertIn("shift_hours", self.columns())
 
+    def test_real_upgrade_error_not_hidden(self):
+        # Ошибка, не связанная с другим процессом, должна быть видна сразу,
+        # а не всплывать потом при каждом сохранении.
+        from unittest import mock
+
+        from sqlalchemy.exc import OperationalError
+        bad = {"broken": "INTEGER NOT NULL"}  # без DEFAULT SQLite откажет
+        with mock.patch.dict("models.NEW_SCENARIO_COLUMNS", bad), \
+                self.assertRaises(OperationalError):
+            self.make_app()
+
+
+class StaleSourceTest(unittest.TestCase):
+    """Подбор идёт секунды: исходный сценарий за это время могут изменить
+    или удалить, и тогда расписание к нему уже не подходит."""
+
+    def setUp(self):
+        self.app = create_app({"TESTING": True, "WTF_CSRF_ENABLED": False,
+                               "RATELIMIT_ENABLED": False,
+                               "SQLALCHEMY_DATABASE_URI": "sqlite://"})
+        self.ctx = self.app.app_context()
+        self.ctx.push()
+        self.addCleanup(self.close)
+        client = self.app.test_client()
+        client.post("/scenarios/new", data=VALID)
+        self.scenario = db.session.get(Scenario, 1)
+
+    def close(self):
+        db.session.remove()
+        db.engine.dispose()
+        self.ctx.pop()
+
+    def check(self):
+        from app import planner_args, stale_source_message
+        key = (self.scenario.id, self.scenario.created_at)
+        args = planner_args(self.scenario)
+        return lambda current: stale_source_message(current, key, args)
+
+    def test_unchanged_source_saved(self):
+        self.assertIsNone(self.check()(self.scenario))
+
+    def test_edited_source_rejected(self):
+        check = self.check()
+        self.scenario.arrivals = [20, 40, 60]
+        self.assertIn("изменили", check(self.scenario))
+
+    def test_deleted_or_replaced_source_rejected(self):
+        # SQLite может выдать id удалённого сценария новому -- его отличает
+        # время создания.
+        from datetime import timedelta
+        check = self.check()
+        self.assertIn("удалён", check(None))
+        self.scenario.created_at += timedelta(seconds=1)
+        self.assertIn("удалён", check(self.scenario))
+
+
+class CreateTablesTest(unittest.TestCase):
+    def test_retries_while_other_worker_creates_tables(self):
+        # Второй процесс gunicorn может столкнуться с первым несколько раз:
+        # таблицы SQLite создаются по одной.
+        from unittest import mock
+
+        from sqlalchemy.exc import OperationalError
+        clash = OperationalError("CREATE TABLE", {}, Exception("exists"))
+        real = db.create_all
+        calls = mock.Mock(side_effect=[clash, clash, None])
+
+        def create_all(*args, **kwargs):
+            calls()
+            return real(*args, **kwargs)
+
+        with mock.patch.object(db, "create_all", create_all), \
+                mock.patch("app.time.sleep"):
+            app = create_app({"TESTING": True,
+                              "SQLALCHEMY_DATABASE_URI": "sqlite://"})
+        self.assertEqual(calls.call_count, 3)
+        with app.app_context():
+            db.engine.dispose()
+
 
 class LimitsTest(unittest.TestCase):
     """Защита открытого сайта: лимит запросов, потолок, бюджет подбора."""
@@ -399,6 +544,21 @@ class LimitsTest(unittest.TestCase):
         self.assertEqual(response.status_code, 409)
         self.assertIn("предел числа сценариев",
                       response.get_data(as_text=True))
+
+    def test_cap_rechecked_after_planning(self):
+        # Пока шёл подбор, другие пользователи добавили сценарии до предела:
+        # результат не сохраняется, пользователь видит объяснение.
+        from unittest import mock
+        app = self.make_app(RATELIMIT_ENABLED=False)
+        client = app.test_client()
+        client.post("/scenarios/new", data={**VALID, "windows": "1, 1, 1"})
+        with mock.patch("app.scenario_limit_reached",
+                        side_effect=[False, True]):
+            response = client.post("/scenarios/1/optimize")
+        self.assertTrue(response.headers["Location"].endswith("/scenarios/1"))
+        with app.app_context():
+            count = db.session.scalar(db.select(db.func.count(Scenario.id)))
+        self.assertEqual(count, 1)
 
     def test_planning_days_respects_budget(self):
         from app import planning_days

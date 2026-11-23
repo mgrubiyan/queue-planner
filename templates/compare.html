@@ -15,6 +15,10 @@
     <button class="btn btn--primary" type="submit">Сравнить</button>
   </form>
 
+  {% if too_many %}
+    <p class="muted">Сравнить можно не больше {{ max_compare }} сценариев
+      сразу — показаны первые {{ max_compare }} из отмеченных.</p>
+  {% endif %}
   {% if image %}
     <img class="chart" src="data:image/svg+xml;base64,{{ image }}" alt="Сравнение сценариев">
     <div class="table-wrap">
@@ -33,7 +37,7 @@
             <tr>
               <td><a href="{{ url_for('main.detail', scenario_id=s.id) }}">{{ s.name }}</a></td>
               <td class="num">{{ s.latest.paid_hours|num }}</td>
-              <td class="num {{ 'good' if s.latest.meets_limit() else 'bad' }}">{{ s.latest.worst_hourly_p95|num }}</td>
+              <td class="num {{ 'good' if s.latest.meets_limit() else 'bad' }}">{{ s.latest.worst_hourly_p95|wait(s.wait_limit) }}</td>
               <td class="num">{{ s.latest.mean_wait|num }}</td>
               <td class="num">{{ s.latest.cost_per_day|num(0) }}</td>
             </tr>
