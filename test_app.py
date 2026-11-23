@@ -5,8 +5,14 @@ import sqlite3
 import tempfile
 import unittest
 
-from app import create_app
+import app as app_module
 from models import Scenario, db
+
+
+def create_app(config):
+    """Приложение для тестов: 20 дней моделирования вместо 200 -- для
+    проверки логики точность не нужна, а тесты идут в разы быстрее."""
+    return app_module.create_app({"SIM_DAYS": 20, **config})
 
 VALID = {
     "name": "Тестовый пункт",
@@ -17,7 +23,6 @@ VALID = {
     "max_windows": "6",
     "shift_hours": "1",
     "mean_service": "4",
-    "days": "20",
     "wait_limit": "10",
     "window_cost": "500",
 }
@@ -61,6 +66,23 @@ class AppTest(unittest.TestCase):
         self.assertEqual(page.status_code, 200)
         self.assertIn(b"data:image/svg+xml;base64,", page.data)
         self.assertIn("Норматив", page.get_data(as_text=True))
+
+    def test_days_not_asked_and_fixed(self):
+        # Число дней моделирования одно для всех сценариев: в форме его нет,
+        # а лишнее поле в запросе ничего не меняет.
+        form = self.client.get("/scenarios/new").get_data(as_text=True)
+        self.assertNotIn('name="days"', form)
+        scenario_id = self.create(days="500")
+        page = self.client.get(f"/scenarios/{scenario_id}")
+        self.assertNotIn("Прогонов", page.get_data(as_text=True))
+        with self.app.app_context():
+            scenario = db.session.get(Scenario, scenario_id)
+            self.assertEqual(scenario.days, 20)  # SIM_DAYS этих тестов
+        self.client.post("/demo")
+        with self.app.app_context():
+            demo = db.session.execute(
+                db.select(Scenario).order_by(Scenario.id.desc())).scalar()
+            self.assertEqual(demo.days, 20)
 
     def test_same_input_gives_same_result(self):
         # Выборка клиентов фиксирована: расчёт воспроизводим.
@@ -564,8 +586,11 @@ class LimitsTest(unittest.TestCase):
         from app import planning_days
         app = self.make_app(RATELIMIT_ENABLED=False)
         with app.app_context():
+            # Число дней сценария не важно: подбор ориентируется на общее
+            # SIM_DAYS и сокращает его только для больших сценариев.
             big = Scenario(arrivals=[200] * 14, days=500)
-            small = Scenario(arrivals=[20, 30], days=200)
+            small = Scenario(arrivals=[20, 30], days=7)
+            app.config["SIM_DAYS"] = 200
             self.assertEqual(planning_days(big), 60_000 // 2800)
             self.assertEqual(planning_days(small), 200)
 
