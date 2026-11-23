@@ -64,7 +64,9 @@ def create_app(test_config=None) -> Flask:
     app = Flask(__name__, instance_relative_config=True)
     os.makedirs(app.instance_path, exist_ok=True)
     # Без SECRET_KEY берётся случайный ключ, а не известный всем: подделать
-    # токены форм нельзя, но после перезапуска открытые формы устареют.
+    # токены форм нельзя, но после перезапуска открытые формы устареют,
+    # а при нескольких процессах у каждого будет свой ключ -- на сервере
+    # SECRET_KEY обязателен (deploy/.env).
     secret_key = os.environ.get("SECRET_KEY")
     app.config.from_mapping(
         SECRET_KEY=secret_key or secrets.token_hex(32),
