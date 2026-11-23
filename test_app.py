@@ -92,6 +92,15 @@ class AppTest(unittest.TestCase):
         self.assertNotIn('class="ci"', text)
         self.assertNotIn("методом независимых повторений", text)
 
+    def test_error_margin_hidden_when_rounds_to_zero(self):
+        with self.app.test_request_context():
+            macros = self.app.jinja_env.get_template(
+                "_macros.html").module
+            self.assertIn("0,4", str(macros.error_margin(0.4)))
+            self.assertEqual(str(macros.error_margin(0.03)), "")
+            self.assertEqual(str(macros.error_margin(0.004, 100, 0)), "")
+            self.assertEqual(str(macros.error_margin(None)), "")
+
     def test_near_limit(self):
         # Худший час 10,4 мин при нормативе 10 и погрешности ±0,6 --
         # «на границе»; при погрешности ±0,3 -- уже нет.

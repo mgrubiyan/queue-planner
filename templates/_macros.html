@@ -1,9 +1,10 @@
 {# Общие фрагменты шаблонов #}
 
 {# Погрешность оценки: «± 0,4» (половина 95 % доверительного интервала,
-   см. services.confidence). Нет значения -- ничего не выводится. #}
+   см. services.confidence). Нет значения или оно округляется до нуля
+   («± 0,0») -- ничего не выводится. #}
 {% macro error_margin(value, scale=1, digits=1) -%}
-  {%- if value -%}
+  {%- if value and (value * scale)|round(digits) > 0 -%}
     <span class="ci" title="Погрешность моделирования: половина 95&nbsp;% доверительного интервала">±&nbsp;{{ (value * scale)|num(digits) }}</span>
   {%- endif -%}
 {%- endmacro %}
