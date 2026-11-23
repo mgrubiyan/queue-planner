@@ -244,6 +244,8 @@ h2 { font-size: 1.25rem; margin: 2rem 0 0.8rem; }
 .plan__actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 
 @media (max-width: 480px) {
+  /* В таблице по часам погрешность -- под числом, чтобы таблица
+     помещалась по ширине телефона. */
   .plan { padding: 20px 16px; }
   .plan__steps { gap: 4px; font-size: 0.9rem; line-height: 1.35; }
   /* Строка хода подбора -- до трёх строк, место под неё постоянное,
@@ -337,6 +339,24 @@ h2 { font-size: 1.25rem; margin: 2rem 0 0.8rem; }
   display: block; color: var(--text); font-size: 1.35rem; font-weight: 700;
 }
 
+/* Погрешность рядом с оценкой: мельче и тише самого числа, чтобы
+   не спорить с ним, но читаться без наведения. */
+.ci {
+  color: var(--muted); font-size: 0.78em; font-weight: 400;
+  white-space: nowrap; cursor: help;
+}
+.card__value .ci { font-size: 0.62em; }
+
+/* «Как получены эти цифры» */
+.method {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 0 14px; margin: 16px 0;
+}
+.method summary {
+  cursor: pointer; padding: 12px 0; font-weight: 600; color: var(--primary);
+}
+.method p { margin: 0 0 12px; max-width: 72ch; }
+
 .chart {
   display: block; width: 100%; height: auto; padding: 8px;
   background: var(--surface); border: 1px solid var(--border);
@@ -392,4 +412,8 @@ legend { font-weight: 600; padding: 0 6px; }
   .params dd { margin-bottom: 8px; }
   /* Текст ссылок меню -- на одной линии с названием сайта */
   .nav { margin-left: -12px; }
+  /* Таблицы помещаются по ширине телефона: отступы ячеек меньше,
+     погрешность -- под числом, а не рядом. */
+  .table th, .table td { padding-left: 6px; padding-right: 6px; }
+  .table .ci { display: block; line-height: 1.2; }
 }

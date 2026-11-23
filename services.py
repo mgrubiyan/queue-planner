@@ -132,5 +132,48 @@ def run_scenario(arrivals_per_hour, windows, mean_service, days,
         ],
         "queue": queue_profile(exp).round(3).tolist(),
         "histogram": wait_histogram(exp),
+        "ci": confidence(exp),
     }
     return summarize(exp, windows, hourly_pay, shift_hours), details
+
+
+# Погрешность оценок -- 95 % доверительный интервал по методу независимых
+# повторений. Каждый имитируемый день начинается с пустого зала и не
+# зависит от остальных, то есть дни -- независимые повторения опыта.
+# Дни делятся на GROUPS групп (по 20 при 200 днях, чтобы процентиль внутри
+# группы был устойчивым), показатель считается отдельно по каждой группе,
+# а разброс между группами даёт половину ширины интервала:
+# t(0,975; g - 1) * s / sqrt(g).
+GROUPS = 10
+# Квантили t-распределения Стьюдента t(0,975) по числу степеней свободы.
+T_975 = {1: 12.706, 2: 4.303, 3: 3.182, 4: 2.776, 5: 2.571, 6: 2.447,
+         7: 2.365, 8: 2.306, 9: 2.262}
+
+
+def half_width(values) -> float | None:
+    """Половина ширины 95 % интервала по значениям групп (None -- нет
+    разброса: например, в этот час никто не ждал)."""
+    values = np.asarray(values, dtype=float)
+    half = T_975[values.size - 1] * values.std(ddof=1) / np.sqrt(values.size)
+    return round(float(half), 4) if half >= 0.005 else None
+
+
+def confidence(exp: Experiment) -> dict:
+    """Погрешность среднего ожидания, процентилей и доли ждавших."""
+    groups = min(GROUPS, exp.days)
+    if groups < 2:
+        return {}
+    # Остаток от деления, а не целая часть: при числе дней, не кратном
+    # числу групп, ни один день не теряется.
+    frame = exp.waits.assign(group=exp.waits["day"].astype(int) % groups)
+    waits = frame.groupby("group")["wait"]
+    hourly = (frame.groupby(["group", "hour"])["wait"].quantile(0.95)
+              .unstack().reindex(columns=range(exp.hours)).fillna(0.0))
+    return {
+        "groups": groups,
+        "days": exp.days,
+        "mean_wait": half_width(waits.mean()),
+        "p95_wait": half_width(waits.quantile(0.95)),
+        "p_wait": half_width(waits.apply(lambda w: (w > 0).mean())),
+        "hourly_p95": [half_width(hourly[h]) for h in hourly.columns],
+    }
