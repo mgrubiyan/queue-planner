@@ -43,12 +43,12 @@
   {% if run.meets_limit() %}
     <div class="verdict verdict--ok">
       Норматив выполнен: в каждый час 95&nbsp;% клиентов ждут не дольше
-      {{ scenario.wait_limit|num }} мин (худший час — {{ worst|num }} мин).
+      {{ scenario.wait_limit|num }} мин (худший час — {{ worst|wait(scenario.wait_limit) }} мин).
     </div>
   {% else %}
     <div class="verdict verdict--bad">
       Норматив нарушен: в худший час 95&nbsp;% клиентов ждут до
-      {{ worst|num }} мин при нормативе {{ scenario.wait_limit|num }} мин.
+      {{ worst|wait(scenario.wait_limit) }} мин при нормативе {{ scenario.wait_limit|num }} мин.
       {% if not (plan and plan.shortage) %}Нажмите «Подобрать расписание».{% endif %}
     </div>
   {% endif %}
@@ -103,7 +103,7 @@
             <tr>
               <td class="nowrap">{{ row.label }}</td>
               <td class="num nowrap">{{ row.before }} → {% if row.after != row.before %}<strong>{{ row.after }}</strong>{% else %}{{ row.after }}{% endif %}</td>
-              <td class="num nowrap"><span class="{{ 'bad' if row.p95_before > scenario.wait_limit else '' }}">{{ row.p95_before|num }}</span> → <span class="{{ 'bad' if row.p95_after > scenario.wait_limit else 'good' }}">{{ row.p95_after|num }}</span></td>
+              <td class="num nowrap"><span class="{{ 'bad' if row.p95_before > scenario.wait_limit else '' }}">{{ row.p95_before|wait(scenario.wait_limit) }}</span> → <span class="{{ 'bad' if row.p95_after > scenario.wait_limit else 'good' }}">{{ row.p95_after|wait(scenario.wait_limit) }}</span></td>
               <td class="muted">{{ row.reason }}</td>
             </tr>
           {% endfor %}
@@ -160,7 +160,7 @@
             <td class="num">{{ scenario.windows[loop.index0] }}</td>
             {% if show_staff %}<td class="num">{{ on_shift[loop.index0] }}</td>{% endif %}
             <td class="num">{{ hour.mean_wait|num }}</td>
-            <td class="num {{ 'bad' if hour.p95_wait > scenario.wait_limit else 'good' }}">{{ hour.p95_wait|num }}</td>
+            <td class="num {{ 'bad' if hour.p95_wait > scenario.wait_limit else 'good' }}">{{ hour.p95_wait|wait(scenario.wait_limit) }}</td>
           </tr>
         {% endfor %}
       </tbody>
@@ -197,7 +197,8 @@
         data-hours='{{ range(scenario.open_hour, scenario.close_hour)|list|tojson }}'
         data-windows='{{ scenario.windows|tojson }}'
         data-limit="{{ scenario.wait_limit }}"
-        data-room="{{ scenario.max_windows }}">
+        data-room="{{ scenario.max_windows }}"
+        data-list-url="{{ url_for('main.scenario_list') }}">
   <div class="plan__scan" aria-hidden="true"></div>
   <div class="plan__head">
     <h2 class="plan__title" id="plan-title">Подбираю расписание</h2>
