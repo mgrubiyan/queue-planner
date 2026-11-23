@@ -52,7 +52,6 @@ DEMO_SCENARIO = {
     "arrivals": [20, 35, 45, 30, 15, 40, 45, 25],
     "windows": [3] * 8,
     "mean_service": 4.0,
-    "days": 200,
     "wait_limit": 10.0,
     "window_cost": 500.0,
     "max_windows": 6,
@@ -76,9 +75,13 @@ def create_app(test_config=None) -> Flask:
         WTF_I18N_ENABLED=False,
         # Потолок числа сценариев, чтобы открытый сайт нельзя было забить.
         MAX_SCENARIOS=int(os.environ.get("MAX_SCENARIOS", "300")),
+        # Сколько рабочих дней имитируется для каждого сценария. Число
+        # одно для всех и пользователем не задаётся: точность результата
+        # не должна зависеть от того, что кто-то ввёл в форму.
+        SIM_DAYS=200,
         # Сколько клиентов (поток за день * число дней) допускается в одной
         # проверке расписания при подборе. Больше -- подбор идёт по меньшему
-        # числу прогонов, иначе он занимал бы процессор на минуты.
+        # числу дней, иначе он занимал бы процессор на минуты.
         # Замер на сервере: 60 тыс. -> подбор около 15 с в худшем случае.
         PLAN_MAX_CUSTOMERS=60_000,
         # Задаём явно: иначе Flask-Limiter берёт значение, оставшееся
@@ -179,7 +182,7 @@ def fill_from_form(scenario: Scenario, form: ScenarioForm) -> None:
     scenario.arrivals = parse_int_list(form.arrivals.data)
     scenario.windows = parse_int_list(form.windows.data)
     scenario.mean_service = form.mean_service.data
-    scenario.days = form.days.data
+    scenario.days = current_app.config["SIM_DAYS"]
     scenario.wait_limit = form.wait_limit.data
     scenario.window_cost = form.window_cost.data
     scenario.max_windows = form.max_windows.data
@@ -198,7 +201,6 @@ def form_data(scenario: Scenario) -> dict:
         "arrivals": ", ".join(map(str, scenario.arrivals)),
         "windows": ", ".join(map(str, scenario.windows)),
         "mean_service": scenario.mean_service,
-        "days": scenario.days,
         "wait_limit": scenario.wait_limit,
         "window_cost": scenario.window_cost,
         "max_windows": scenario.max_windows,
@@ -229,10 +231,15 @@ def scenario_limit_reached(notify: bool = True) -> bool:
 
 
 def planning_days(scenario: Scenario) -> int:
-    """Число прогонов для подбора с учётом ограничения нагрузки."""
+    """Число имитируемых дней для подбора с учётом ограничения нагрузки.
+
+    У обычного сценария это SIM_DAYS; у большого -- меньше, и тогда
+    подобранное расписание тоже считается по этому числу дней, чтобы
+    результат совпадал с тем, что проверял подбор.
+    """
     per_day = max(1, sum(scenario.arrivals))
     budget = current_app.config["PLAN_MAX_CUSTOMERS"] // per_day
-    return min(scenario.days, max(10, budget))
+    return min(current_app.config["SIM_DAYS"], max(10, budget))
 
 
 @bp.route("/")
@@ -248,7 +255,8 @@ def demo():
         abort(400)
     if scenario_limit_reached():
         return redirect(url_for("main.scenario_list"))
-    scenario = Scenario(**DEMO_SCENARIO)
+    scenario = Scenario(**DEMO_SCENARIO,
+                        days=current_app.config["SIM_DAYS"])
     calculate(scenario)
     db.session.add(scenario)
     db.session.commit()
@@ -423,7 +431,7 @@ def save_plan(source: Scenario, plan, elapsed: float) -> Scenario:
         "elapsed": round(elapsed, 1),
         "evaluations": plan.evaluations,
         "days": days,
-        "source_days": source.days,
+        "source_days": current_app.config["SIM_DAYS"],
         "shortage": shortage,
     }
     calculate(result)
