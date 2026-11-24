@@ -393,6 +393,166 @@
     refresh();
   });
 
+  // ---------- Шаблоны формы потока ----------
+
+  // Вес часа по его середине x (0 -- открытие, 1 -- закрытие): ровный
+  // фон и колокол там, где пик.
+  const bell = (x, center) => Math.exp(-(((x - center) / 0.16) ** 2) / 2);
+  const PRESETS = {
+    flat: { name: "ровный", weight: () => 1 },
+    morning: { name: "утренний пик", weight: (x) => 0.3 + bell(x, 0.15) },
+    lunch: { name: "обеденный пик", weight: (x) => 0.3 + bell(x, 0.5) },
+    evening: { name: "вечерний пик", weight: (x) => 0.3 + bell(x, 0.85) },
+    two: { name: "два пика", weight: (x) => 0.3 + bell(x, 0.2) + bell(x, 0.8) },
+  };
+
+  // Целые числа с заданной суммой, пропорциональные весам (метод
+  // наибольших остатков), не больше MAX_ARRIVALS в час.
+  function distribute(weights, total) {
+    const sum = weights.reduce((a, b) => a + b, 0);
+    const exact = weights.map((w) => Math.min(MAX_ARRIVALS, (w / sum) * total));
+    const result = exact.map(Math.floor);
+    let left = Math.min(total, MAX_ARRIVALS * weights.length) -
+      result.reduce((a, b) => a + b, 0);
+    const order = exact
+      .map((v, i) => [v - Math.floor(v), i])
+      .sort((a, b) => b[0] - a[0]);
+    for (let k = 0; left > 0 && order.length; k = (k + 1) % order.length) {
+      const i = order[k][1];
+      if (result[i] < MAX_ARRIVALS) {
+        result[i] += 1;
+        left -= 1;
+      }
+    }
+    return result;
+  }
+
+  const presetSelect = role("preset");
+  presetSelect.addEventListener("change", () => {
+    const preset = PRESETS[presetSelect.value];
+    presetSelect.value = "";
+    if (!preset) return;
+    const n = arrivals.length;
+    const before = arrivals.reduce((a, b) => a + b, 0);
+    // Клиентов за день столько же, сколько было (если было ноль -- по 20
+    // в час, иначе распределять нечего)
+    const total = before || 20 * n;
+    arrivals = distribute(
+      arrivals.map((_, i) => preset.weight((i + 0.5) / n)), total);
+    const after = arrivals.reduce((a, b) => a + b, 0);
+    say(after < total
+      ? `Поток: ${preset.name}. Больше ${MAX_ARRIVALS} в час нельзя, поэтому за день ${after} вместо ${total}.`
+      : `Поток: ${preset.name}, за день по-прежнему ${after}. Окна не менялись.`);
+    refresh();
+  });
+
+  // ---------- Загрузка профиля из CSV ----------
+
+  // Понимает выгрузку со страницы сценария («Час;Клиентов в час;Окон
+  // открыто;…»), столбец или строку чисел, разделители «;», табуляцию
+  // и запятую, десятичную запятую.
+  function readTable(text) {
+    const lines = text.replace(/^\ufeff/, "").split(/\r?\n/)
+      .map((l) => l.trim()).filter(Boolean);
+    if (!lines.length) throw new Error("Файл пустой.");
+    const sep = /;/.test(lines[0]) ? ";" : /\t/.test(lines[0]) ? "\t" : ",";
+    const rowsOf = lines.map((l) => l.split(sep).map((c) => c.trim().replace(/^"|"$/g, "")));
+    const num = (cell) => {
+      const t = cell.replace(/\s/g, "").replace(",", ".");
+      return t !== "" && Number.isFinite(Number(t)) ? Number(t) : null;
+    };
+    let header = null;
+    if (rowsOf[0].some((c) => c && num(c) === null && !/^\d{1,2}:\d{2}/.test(c))) {
+      header = rowsOf.shift();
+    }
+    let flow;
+    let open = null;
+    let wins = null;
+    const find = (re) => (header ? header.findIndex((h) => re.test(h)) : -1);
+    const flowCol = find(/клиент|поток|чел/i);
+    const winCol = find(/окн|окон/i);
+    // Без столбца «Клиентов» по заголовку в строках допустимы только
+    // числа и подписи часов («09:00…»)
+    if (flowCol < 0) {
+      rowsOf.forEach((r, k) => {
+        const bad = r.find((c) => c && num(c) === null && !/^\d{1,2}:\d{2}/.test(c));
+        if (bad !== undefined) {
+          throw new Error(`В строке ${k + 1 + (header ? 1 : 0)} не число: «${bad.slice(0, 20)}».`);
+        }
+      });
+    }
+    if (flowCol >= 0) {
+      flow = rowsOf.map((r) => num(r[flowCol] ?? ""));
+      if (winCol >= 0) wins = rowsOf.map((r) => num(r[winCol] ?? ""));
+    } else if (rowsOf.length <= 2 && rowsOf[0].filter((c) => num(c) !== null).length > 2) {
+      // Строка чисел (как в Excel по горизонтали); вторая -- окна
+      flow = rowsOf[0].map(num).filter((v) => v !== null);
+      if (rowsOf[1]) wins = rowsOf[1].map(num).filter((v) => v !== null);
+    } else {
+      // Столбцы: необязательный час, затем клиенты и, может быть, окна
+      const numeric = rowsOf.map((r) => r.map(num).filter((v) => v !== null));
+      flow = numeric.map((r) => (r.length ? r[0] : null));
+      if (numeric.every((r) => r.length >= 2)) wins = numeric.map((r) => r[1]);
+    }
+    const hourMatch = /^(\d{1,2}):00/.exec(rowsOf[0]?.[0] || "");
+    if (hourMatch && flowCol !== 0) open = Number(hourMatch[1]);
+    const check = (list, what, high, why) => {
+      if (list.some((v) => v === null || v < 0 || !Number.isInteger(v))) {
+        throw new Error(`${what}: нужны целые неотрицательные числа.`);
+      }
+      if (list.some((v) => v > high)) throw new Error(`${what}: не больше ${high} — ${why}.`);
+    };
+    if (!flow.length) throw new Error("Не нашлось чисел.");
+    if (flow.length > MAX_HOURS) throw new Error(`В файле ${flow.length} ч, а можно не больше ${MAX_HOURS}.`);
+    check(flow, "Клиенты", MAX_ARRIVALS, "предел модели на час");
+    if (!flow.some((v) => v > 0)) throw new Error("Во всех часах ноль клиентов.");
+    if (wins) {
+      if (wins.length !== flow.length) wins = null;
+      else check(wins, "Окна", room() ?? Infinity, "столько окон в зале");
+    }
+    return { flow, wins, open };
+  }
+
+  function showTable() {
+    raw.hidden = true;
+    tableWrap.hidden = false;
+    rawButton.textContent = "Ввести списком";
+  }
+
+  const fileInput = role("file");
+  fileInput.addEventListener("change", async () => {
+    const file = fileInput.files[0];
+    fileInput.value = "";  // тот же файл можно загрузить снова
+    if (!file) return;
+    if (file.size > 100000) {
+      say("Файл слишком большой: нужен профиль на один день.");
+      return;
+    }
+    let table;
+    try {
+      table = readTable(await file.text());
+    } catch (error) {
+      say(`Не получилось загрузить «${file.name}». ${error.message}`);
+      return;
+    }
+    const n = table.flow.length;
+    let note = "";
+    if (table.open !== null && table.open + n <= 24) {
+      openField.value = String(table.open);
+    } else if ((openHour() ?? 0) + n > 24) {
+      note = " День заходит за полночь — передвиньте час открытия.";
+    }
+    const last = windows[windows.length - 1] ?? 1;
+    windows = table.wins || table.flow.map((_, i) => windows[i] ?? last);
+    arrivals = table.flow;
+    showTable();
+    build();
+    const people = arrivals.reduce((a, b) => a + b, 0);
+    say(`Загружено из «${file.name}»: ${n} ч, ${people} ` +
+        `${plural(people, "клиент", "клиента", "клиентов")} за день` +
+        (table.wins ? ", окна тоже из файла." : "; окна прежние.") + note);
+  });
+
   // Ввод списком -- для вставки из таблицы Excel и для длинных правок
   rawButton.addEventListener("click", () => {
     if (raw.hidden) {
@@ -419,9 +579,7 @@
     }
     arrivals = a;
     windows = w;
-    raw.hidden = true;
-    tableWrap.hidden = false;
-    rawButton.textContent = "Ввести списком";
+    showTable();
     say("");
     build();
   });

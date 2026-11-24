@@ -555,6 +555,16 @@ h3 { color: var(--ink); }
 .hours__tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
 .btn--small { min-height: 40px; padding: 0 14px; font-size: 14px; }
 .btn--ghost { border-color: transparent; background: transparent; color: var(--ok); }
+/* Фокус на скрытом поле файла -- рамка у кнопки-подписи */
+.btn:focus-within { outline: 2px solid var(--ok); outline-offset: 2px; }
+.btn:has(input:focus:not(:focus-visible)) { outline: none; }
+.hours__preset {
+  min-height: 40px; padding: 0 32px 0 12px; border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm); font: inherit; font-size: 14px; font-weight: 600;
+  color: var(--ink); background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23556070' stroke-width='1.6'/%3E%3C/svg%3E") no-repeat right 12px center;
+  appearance: none; cursor: pointer;
+}
+.hours__preset:focus-visible { outline: 2px solid var(--ok); outline-offset: 2px; }
 .hours__status { flex-basis: 100%; margin: 0; min-height: 1.4em; font-size: 13px; color: var(--text-2); }
 .hours__status:empty { min-height: 0; }
 .hours__table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
