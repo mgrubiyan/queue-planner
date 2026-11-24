@@ -68,10 +68,6 @@ class ScenarioForm(RussianForm):
     mean_service = FloatField(
         "Среднее время обслуживания, мин", default=4.0,
         validators=[InputRequired(), NumberRange(0.5, 60)])
-    days = IntegerField(
-        "Число прогонов (дней)", default=200,
-        description="Больше прогонов — точнее результат, но дольше расчёт",
-        validators=[InputRequired(), NumberRange(10, 500)])
     wait_limit = FloatField(
         "Норматив ожидания, мин", default=10.0,
         description="95 % клиентов в каждый час должны ждать не дольше",
