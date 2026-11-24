@@ -9,12 +9,76 @@
   {%- endif -%}
 {%- endmacro %}
 
-{% macro render_field(field) %}
-  <div class="field{% if field.errors %} field--error{% endif %}">
+{# wide -- поле во всю ширину раздела формы (длинные списки чисел) #}
+{% macro render_field(field, wide=false) %}
+  <div class="field{% if wide %} field--wide{% endif %}{% if field.errors %} field--error{% endif %}">
     {{ field.label }}
     {{ field(**kwargs) }}
     {% if field.description %}<small class="hint">{{ field.description }}</small>{% endif %}
     {% for error in field.errors %}<small class="error">{{ error }}</small>{% endfor %}
+  </div>
+{% endmacro %}
+
+{# День по часам: часы -- столбцы, показатели -- строки.
+   hours -- часы начала (9, 10, ...), windows -- открытые окна, room -- окон в зале,
+   p95 -- 95-й процентиль ожидания, limit -- норматив; остальные строки
+   (клиенты, сотрудники на смене, среднее ожидание, погрешность) --
+   по желанию. #}
+{% macro day_table(hours, windows, room, p95, limit, customers=none,
+                   staff=none, mean=none, cis=none) %}
+  <div class="day-wrap">
+    <table class="day">
+      <thead>
+        <tr>
+          <th scope="col"><span class="sr-only">Показатель</span></th>
+          {% for hour in hours %}<th scope="col">{{ '%02d:00' % hour }}</th>{% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% if customers %}
+          {% set top = customers|max or 1 %}
+          <tr>
+            <th scope="row">Клиентов (в среднем)</th>
+            {% for c in customers %}
+              <td><i class="day__bar" style="height: {{ (6 + 40 * c / top)|round|int }}px"></i>{{ c|num }}</td>
+            {% endfor %}
+          </tr>
+        {% endif %}
+        <tr>
+          <th scope="row">Окон{% if room %} (из&nbsp;{{ room }} в&nbsp;зале){% endif %}</th>
+          {% for w in windows %}
+            <td>
+              {#- Клетка -- место в зале; в большом зале клеток слишком
+                  много, вместо них столбик -#}
+              {% if room and room <= 8 %}
+                <span class="slots" aria-hidden="true">{% for k in range(room) %}<i class="slot{{ ' slot--on' if k < w }}"></i>{% endfor %}</span>
+              {% elif room %}
+                <span class="meter" aria-hidden="true"><i style="height: {{ (100 * w / room)|round|int }}%"></i></span>
+              {% endif %}
+              {{ w }}
+            </td>
+          {% endfor %}
+        </tr>
+        {% if staff %}
+          <tr>
+            <th scope="row">На смене</th>
+            {% for n in staff %}<td>{{ n }}</td>{% endfor %}
+          </tr>
+        {% endif %}
+        {% if mean %}
+          <tr>
+            <th scope="row">Среднее ожидание, мин</th>
+            {% for m in mean %}<td>{{ m|num }}</td>{% endfor %}
+          </tr>
+        {% endif %}
+        <tr>
+          <th scope="row">95&nbsp;% ждут ≤, мин</th>
+          {% for v in p95 %}
+            <td><span class="chip chip--{{ 'bad' if v > limit else 'ok' }}">{{ v|wait(limit) }}{% if cis %}{{ error_margin(cis[loop.index0]) }}{% endif %}</span></td>
+          {% endfor %}
+        </tr>
+      </tbody>
+    </table>
   </div>
 {% endmacro %}
 
@@ -39,7 +103,7 @@
             <td class="nowrap">{{ '%02d:00–%02d:00' % (s.open_hour, s.close_hour) }}</td>
             <td class="num">{{ run.paid_hours|num if run else s.paid_hours }}</td>
             {% if run %}
-              <td class="num {{ 'good' if run.meets_limit() else 'bad' }}">{{ run.worst_hourly_p95|wait(s.wait_limit) }}</td>
+              <td class="num {{ 'good' if run.meets_limit() else 'bad' }}"><span class="pill">{{ run.worst_hourly_p95|wait(s.wait_limit) }}</span></td>
             {% else %}
               <td class="num">—</td>
             {% endif %}
