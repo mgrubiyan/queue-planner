@@ -2,6 +2,16 @@
 {% block title %}Ошибка{% endblock %}
 
 {% block content %}
-<h1>{{ message }}</h1>
-<p><a href="{{ url_for('main.index') }}">На главную</a></p>
+{# Код ошибки -- как номер талона в электронной очереди #}
+<section class="panel error-page">
+  <div class="error-page__code" aria-hidden="true">
+    <span>Талон</span>
+    <strong>{{ code }}</strong>
+  </div>
+  <div>
+    <h1>{{ message }}</h1>
+    <p class="muted">Код ошибки: {{ code }}.</p>
+    <a class="btn btn--primary" href="{{ url_for('main.index') }}">На главную</a>
+  </div>
+</section>
 {% endblock %}
