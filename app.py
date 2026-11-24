@@ -21,7 +21,8 @@ from sqlalchemy.orm import selectinload
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 import charts
-from forms import ActionForm, ScenarioForm, parse_int_list, plural
+from forms import (MAX_ARRIVALS, MAX_HOURS, ActionForm, ScenarioForm,
+                   parse_int_list, plural)
 from models import Run, Scenario, db, upgrade_schema
 from planner import MAX_WINDOWS, initial_schedule, plan_schedule
 from services import run_scenario
@@ -287,8 +288,7 @@ def create():
         flash("Сценарий создан, расчёт занял "
               f"{format_number(time.perf_counter() - started)} с", "success")
         return redirect(url_for("main.detail", scenario_id=scenario.id))
-    return render_template("scenario_form.html", form=form,
-                           title="Новый сценарий")
+    return form_page(form, "Новый сценарий")
 
 
 @bp.route("/scenarios/<int:scenario_id>")
@@ -325,10 +325,17 @@ def edit(scenario_id: int):
         flash("Изменения сохранены, результаты пересчитаны", "success")
         return redirect(url_for("main.detail", scenario_id=scenario.id))
     # «Отмена» возвращает к этому сценарию, а не в общий список
-    return render_template("scenario_form.html", form=form,
-                           title=f"Изменение: {scenario.name}",
-                           cancel_url=url_for("main.detail",
-                                              scenario_id=scenario.id))
+    return form_page(form, f"Изменение: {scenario.name}",
+                     cancel_url=url_for("main.detail",
+                                        scenario_id=scenario.id))
+
+
+def form_page(form: ScenarioForm, title: str, **extra):
+    """Страница формы сценария. Пределы формы нужны и редактору по
+    часам в браузере (static/hours.js), чтобы не расходиться с сервером."""
+    return render_template("scenario_form.html", form=form, title=title,
+                           max_hours=MAX_HOURS, max_arrivals=MAX_ARRIVALS,
+                           **extra)
 
 
 @bp.post("/scenarios/<int:scenario_id>/delete")

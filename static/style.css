@@ -544,6 +544,82 @@ h3 { color: var(--ink); }
   border-color: var(--bad-text); box-shadow: 0 0 0 3px rgba(163, 58, 6, 0.16);
 }
 .form > .actions { padding-top: 4px; }
+/* hidden должен скрывать и элементы с display: flex/grid (.field) */
+[hidden] { display: none !important; }
+
+/* ---------- Редактор по часам (static/hours.js) ---------- */
+.hours-raw { grid-column: 1 / -1; display: grid; gap: 16px; }
+.hours { grid-column: 1 / -1; min-width: 0; }
+.hours__errors:empty { display: none; }
+.hours__errors { display: grid; gap: 4px; margin-bottom: 12px; }
+.hours__tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+.btn--small { min-height: 40px; padding: 0 14px; font-size: 14px; }
+.btn--ghost { border-color: transparent; background: transparent; color: var(--ok); }
+.hours__status { flex-basis: 100%; margin: 0; min-height: 1.4em; font-size: 13px; color: var(--text-2); }
+.hours__status:empty { min-height: 0; }
+.hours__table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.hours__table thead th {
+  padding: 0 8px 8px; text-align: left; font-size: 12px; font-weight: 600;
+  color: var(--muted); border-bottom: 1px solid var(--line);
+}
+.hours__table abbr { text-decoration: none; cursor: help; }
+.hours__table td, .hours__table tbody th { padding: 6px 8px; border-bottom: 1px solid var(--line-soft); }
+.hours__table tbody tr:last-child > * { border-bottom: 0; }
+.hours__time { width: 56px; text-align: left; font-weight: 600; color: var(--ink); }
+.hours__flow, .hours__win { display: flex; align-items: center; gap: 10px; }
+.hours__input, .stepper__input {
+  min-height: 40px; font: inherit; font-size: 16px; color: var(--ink);
+  font-variant-numeric: tabular-nums; text-align: center;
+  -moz-appearance: textfield; appearance: textfield;
+}
+.hours__input::-webkit-inner-spin-button, .hours__input::-webkit-outer-spin-button,
+.stepper__input::-webkit-inner-spin-button, .stepper__input::-webkit-outer-spin-button {
+  -webkit-appearance: none; margin: 0;
+}
+.hours__input {
+  width: 68px; flex: none; padding: 6px 8px;
+  border: 1px solid var(--line-strong); border-radius: 9px; background: #fff;
+}
+.hours__input:focus, .stepper__input:focus {
+  outline: none; border-color: var(--ok); box-shadow: 0 0 0 3px rgba(31, 95, 173, 0.18);
+}
+.hours__input[aria-invalid], .stepper__input[aria-invalid] { border-color: var(--bad-text); background: #fffaf6; }
+/* Полоса -- поток часа относительно самого загруженного */
+.hours__track { flex: 1; min-width: 40px; height: 8px; border-radius: 4px; background: var(--line-soft); overflow: hidden; }
+.hours__bar { display: block; height: 100%; border-radius: 4px; background: #c9d3e1; }
+.stepper {
+  display: inline-flex; flex: none; align-items: stretch;
+  border: 1px solid var(--line-strong); border-radius: 9px; background: #fff; overflow: hidden;
+}
+.stepper__btn {
+  width: 36px; border: 0; background: var(--surface-2); color: var(--ink);
+  font: inherit; font-size: 18px; font-weight: 600; cursor: pointer;
+  -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+  transition: background-color 150ms ease;
+}
+.stepper__btn:disabled { color: var(--line-strong); cursor: not-allowed; }
+.stepper__btn:focus-visible { outline: 2px solid var(--ok); outline-offset: -2px; }
+.stepper__input { width: 44px; padding: 0; border: 0; border-inline: 1px solid var(--line); border-radius: 0; }
+@media (hover: hover) and (pointer: fine) {
+  .stepper__btn:not(:disabled):hover { background: var(--line-soft); }
+}
+/* Места в зале: закрашены открытые окна (как на странице сценария) */
+.hours__slots { display: flex; gap: 3px; }
+.hslot {
+  width: 12px; height: 18px; border-radius: 3px; cursor: pointer;
+  border: 1px dashed var(--line-strong);
+}
+.hslot--on { background: var(--ink); border: 1px solid var(--ink); }
+.load {
+  display: inline-block; min-width: 56px; padding: 4px 8px; border-radius: 999px;
+  font-size: 13px; font-weight: 700; text-align: center; white-space: nowrap;
+}
+.load--ok { background: var(--ok-soft); color: var(--ok); }
+.load--warn { background: var(--warn-soft); color: var(--warn); }
+.load--bad { background: var(--bad-chip); color: var(--bad); }
+.load--none { color: var(--muted); }
+.hours__totals { margin: 12px 0 4px; font-size: 14px; color: var(--text-2); }
+.hours__legend { margin: 0; }
 
 /* Выбор сценариев для сравнения */
 .compare-form {
@@ -786,6 +862,16 @@ h3 { color: var(--ink); }
      погрешность -- под числом, а не рядом. */
   .table th, .table td { padding-left: 8px; padding-right: 8px; }
   .table .ci { display: block; line-height: 1.2; }
+  /* Редактор по часам: на телефоне только поля, без полос и клеток */
+  .hours__table td, .hours__table tbody th, .hours__table thead th { padding-left: 3px; padding-right: 3px; }
+  .hours__table thead th { font-size: 11px; }
+  .hours__time { width: 46px; font-size: 14px; }
+  .hours__track, .hours__slots { display: none; }
+  .hours__input { width: 58px; }
+  .stepper__btn { width: 38px; }
+  .stepper__input { width: 38px; }
+  .hours__input, .stepper__input { min-height: 44px; }
+  .load { min-width: 0; padding: 4px 6px; font-size: 12px; }
   .day tbody th { min-width: 96px; }
   /* Смены: шкала дня целиком в ширину телефона (8 часов -- без прокрутки) */
   .gantt { grid-template-columns: 52px repeat(var(--hours), minmax(30px, 1fr)); }

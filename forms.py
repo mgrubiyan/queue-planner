@@ -1,4 +1,6 @@
 """Формы Flask-WTF с валидацией."""
+import re
+
 from flask_wtf import FlaskForm
 from wtforms import (FloatField, IntegerField, StringField, SubmitField,
                      TextAreaField)
@@ -22,9 +24,11 @@ def plural(n: int, forms=("окно", "окна", "окон")) -> str:
 
 
 def parse_int_list(text: str) -> list:
-    """'20, 30; 40' -> [20, 30, 40]. Ошибка формата -> ValidationError."""
-    parts = [p.strip() for p in (text or "").replace(";", ",").split(",")]
-    parts = [p for p in parts if p]
+    """'20, 30; 40' -> [20, 30, 40]. Ошибка формата -> ValidationError.
+
+    Числа можно разделять запятой, точкой с запятой, пробелом или
+    табуляцией: так подходит и строка, скопированная из таблицы Excel."""
+    parts = [p for p in re.split(r"[,;\s]+", text or "") if p]
     try:
         return [int(p) for p in parts]
     except ValueError:

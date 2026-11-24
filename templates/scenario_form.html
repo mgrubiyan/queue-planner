@@ -26,25 +26,66 @@
     {{ render_field(form.description, wide=true, rows=2) }}
   </fieldset>
   <fieldset>
-    <legend><span class="legend__num" aria-hidden="true">2</span>Клиенты</legend>
-    {{ render_field(form.open_hour) }}
-    {{ render_field(form.mean_service) }}
-    {{ render_field(form.arrivals, wide=true) }}
+    <legend><span class="legend__num" aria-hidden="true">2</span>Режим работы</legend>
+    {{ render_field(form.open_hour, inputmode="numeric") }}
+    {# Час закрытия -- только для редактора по часам (static/hours.js):
+       сервер получает число часов из длины списков. Без JavaScript
+       поле не показывается. #}
+    <div class="field" data-close-field hidden>
+      <label for="close_hour">Час закрытия</label>
+      <input id="close_hour" type="number" min="1" max="24" inputmode="numeric">
+      <small class="hint">День — до {{ max_hours }}&nbsp;ч, не позже полуночи</small>
+    </div>
+    {{ render_field(form.max_windows, inputmode="numeric") }}
+    {{ render_field(form.mean_service, inputmode="decimal") }}
   </fieldset>
   <fieldset>
-    <legend><span class="legend__num" aria-hidden="true">3</span>Окна и сотрудники</legend>
-    {{ render_field(form.windows, wide=true) }}
-    {{ render_field(form.max_windows) }}
-    {{ render_field(form.shift_hours) }}
-    {{ render_field(form.window_cost) }}
+    <legend><span class="legend__num" aria-hidden="true">3</span>Поток и окна по часам</legend>
+    {# Поля, которые читает сервер. С JavaScript вместо них показывается
+       таблица по часам, а списки заполняются из неё автоматически. #}
+    <div class="hours-raw" data-hours-raw>
+      {{ render_field(form.arrivals, wide=true) }}
+      {{ render_field(form.windows, wide=true) }}
+    </div>
+    <div class="hours" data-hours data-max-hours="{{ max_hours }}"
+         data-max-arrivals="{{ max_arrivals }}" hidden>
+      <div class="hours__errors" data-role="errors" role="alert"></div>
+      <div class="hours__tools">
+        <button class="btn btn--small" type="button" data-role="erlang">Окна по формуле Эрланга</button>
+        <button class="btn btn--small btn--ghost" type="button" data-role="raw">Ввести списком</button>
+        <p class="hours__status" data-role="status" aria-live="polite"></p>
+      </div>
+      <div class="hours__wrap">
+        <table class="hours__table">
+          <thead>
+            <tr>
+              <th scope="col">Час</th>
+              <th scope="col">Клиентов в&nbsp;час</th>
+              <th scope="col">Открыто окон</th>
+              <th scope="col"><abbr title="Доля времени, когда окна заняты: поток × время обслуживания ÷ число окон">Нагрузка</abbr></th>
+            </tr>
+          </thead>
+          <tbody data-role="rows"></tbody>
+        </table>
+      </div>
+      <p class="hours__totals" data-role="totals"></p>
+      <p class="hint hours__legend">Нагрузка — доля времени, когда окна
+        заняты. С&nbsp;100&nbsp;% очередь растёт весь час и переходит в
+        следующий. «Окна по формуле Эрланга» считает каждый час отдельно,
+        без очереди из соседних: это быстрый ориентир, а точное расписание
+        после сохранения найдёт «Подобрать расписание».</p>
+    </div>
   </fieldset>
   <fieldset>
-    <legend><span class="legend__num" aria-hidden="true">4</span>Норматив</legend>
-    {{ render_field(form.wait_limit) }}
+    <legend><span class="legend__num" aria-hidden="true">4</span>Сотрудники и норматив</legend>
+    {{ render_field(form.shift_hours, inputmode="numeric") }}
+    {{ render_field(form.window_cost, inputmode="decimal") }}
+    {{ render_field(form.wait_limit, inputmode="decimal") }}
   </fieldset>
   <div class="actions">
     {{ form.submit(class_="btn btn--primary") }}
     <a class="btn" href="{{ cancel_url or url_for('main.scenario_list') }}">Отмена</a>
   </div>
 </form>
+<script src="{{ url_for('static', filename='hours.js') }}" defer></script>
 {% endblock %}
