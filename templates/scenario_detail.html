@@ -54,8 +54,8 @@
   {% set ok = run.meets_limit() %}
   {# Шкала: худший час и норматив в одном масштабе, с запасом справа #}
   {% set scale = ([worst, limit]|max * 1.25) or 1 %}
-  {% set value_pos = [[100 * worst / scale, 6]|max, 94]|min %}
-  {% set limit_pos = 100 * limit / scale %}
+  {% set value_pos = (100 * worst / scale)|round(1) %}
+  {% set limit_pos = (100 * limit / scale)|round(1) %}
   <section class="verdict verdict--main verdict--{{ 'ok' if ok else 'bad' }}" aria-label="Итог по нормативу">
     <div>
       <p class="verdict__status">
@@ -101,15 +101,15 @@
     </div>
     <div class="gauge" aria-hidden="true">
       <div class="gauge__scale">
-        <span class="gauge__value-label" style="left: {{ value_pos|round(1) }}%">худший час: {{ worst|wait(limit) }}</span>
+        <span class="gauge__value-label" style="left: {{ value_pos }}%; transform: translateX(-{{ value_pos }}%)">худший час: {{ worst|wait(limit) }}</span>
       </div>
       <div class="gauge__track">
-        <div class="gauge__fill" style="width: {{ (100 * worst / scale)|round(1) }}%"></div>
-        <div class="gauge__limit" style="left: {{ limit_pos|round(1) }}%"></div>
+        <div class="gauge__fill" style="width: {{ value_pos }}%"></div>
+        <div class="gauge__limit" style="left: {{ limit_pos }}%"></div>
       </div>
       <div class="gauge__scale">
-        <span class="gauge__zero" style="left: 0">0</span>
-        <span class="gauge__limit-label" style="left: {{ limit_pos|round(1) }}%">норматив {{ limit|num }}</span>
+        <span style="left: 0">0</span>
+        <span class="gauge__limit-label" style="left: {{ limit_pos }}%; transform: translateX(-{{ limit_pos }}%)">норматив {{ limit|num }}</span>
       </div>
     </div>
   </section>
