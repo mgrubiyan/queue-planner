@@ -124,11 +124,10 @@ def queue_chart(queue: list, open_hour: int, hours: int,
     ax.grid(alpha=0.3)
     ax.legend(fontsize=8)
     if cut:
+        # Подпись в заголовке: внутри осей она легла бы на кривую
         ax.set_xlim(right=times[-1])
-        ax.annotate(f"очередь расходится в среднем\nещё {duration(overtime)} "
-                    "после закрытия →", xy=(0.99, 0.95),
-                    xycoords="axes fraction", ha="right", va="top",
-                    fontsize=9, color=TEXT_COLOR)
+        ax.set_title("Средняя длина очереди (показаны 2 ч после закрытия; "
+                     f"очередь расходится в среднем {duration(overtime)})")
     return _to_base64(fig)
 
 
