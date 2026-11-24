@@ -26,8 +26,10 @@
     </form>
     {% endif %}
     {# tojson экранирует кавычки, поэтому любое название безопасно в JS #}
+    {# data-busy: двойной клик не отправит удаление второй раз (второй
+       запрос получил бы 404 вместо сообщения с «Вернуть») #}
     <form method="post" action="{{ url_for('main.delete', scenario_id=scenario.id) }}"
-          onsubmit='return confirm({{ ("Удалить сценарий «" ~ scenario.name ~ "»?")|tojson }});'>
+          data-busy="Удаляю…" onsubmit='return confirm({{ ("Удалить сценарий «" ~ scenario.name ~ "»?")|tojson }});'>
       {{ action_form.csrf_token }}
       <button class="btn btn--danger" type="submit">Удалить</button>
     </form>

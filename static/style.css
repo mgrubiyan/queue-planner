@@ -613,6 +613,8 @@ h3 { color: var(--ink); }
 /* ---------- Редактор по часам (static/hours.js) ---------- */
 .hours-raw { grid-column: 1 / -1; display: grid; gap: 16px; }
 .hours { grid-column: 1 / -1; min-width: 0; }
+/* На самых узких экранах таблица прокручивается сама, а не страница */
+.hours__wrap { overflow-x: auto; }
 .hours__errors:empty { display: none; }
 .hours__errors { display: grid; gap: 4px; margin-bottom: 12px; }
 .hours__tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
@@ -628,6 +630,9 @@ h3 { color: var(--ink); }
   appearance: none; cursor: pointer;
 }
 .hours__preset:focus-visible { outline: 2px solid var(--ok); outline-offset: 2px; }
+@media (prefers-color-scheme: dark) {
+  .hours__preset { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23aab4c3' stroke-width='1.6'/%3E%3C/svg%3E"); }
+}
 .hours__status { flex-basis: 100%; margin: 0; min-height: 1.4em; font-size: 13px; color: var(--text-2); }
 .hours__status:empty { min-height: 0; }
 .hours__table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
@@ -670,11 +675,14 @@ h3 { color: var(--ink); }
   -webkit-tap-highlight-color: transparent; touch-action: manipulation;
   transition: background-color 150ms ease;
 }
-.stepper__btn:disabled { color: var(--line-strong); cursor: not-allowed; }
+.stepper__btn[aria-disabled="true"] { color: var(--line-strong); cursor: not-allowed; }
+/* Поле внутри степпера без своей рамки: фокус показывает весь степпер */
+.stepper:focus-within { outline: 2px solid var(--ok); outline-offset: 1px; }
+.stepper__input:focus { box-shadow: none; }
 .stepper__btn:focus-visible { outline: 2px solid var(--ok); outline-offset: -2px; }
 .stepper__input { width: 44px; padding: 0; border: 0; border-inline: 1px solid var(--line); border-radius: 0; background: var(--field); }
 @media (hover: hover) and (pointer: fine) {
-  .stepper__btn:not(:disabled):hover { background: var(--line-soft); }
+  .stepper__btn:not([aria-disabled="true"]):hover { background: var(--line-soft); }
 }
 /* Места в зале: закрашены открытые окна (как на странице сценария) */
 .hours__slots { display: flex; gap: 3px; }
