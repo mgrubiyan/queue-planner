@@ -46,6 +46,14 @@ OPTIMIZE_LIMIT = "5 per minute"
 PLANNER_SLOT = threading.BoundedSemaphore(1)
 BUSY_MESSAGE = ("Сервер сейчас подбирает расписание для другого "
                 "пользователя. Попробуйте через минуту.")
+# Обычный расчёт сценария на 200 дней занимает до ~150 МБ памяти на
+# время расчёта, а у контейнера 600 МБ. Расчёты идут по одному;
+# остальные ждут своей очереди (расчёт длится секунды), а не падают.
+CALC_SLOT = threading.BoundedSemaphore(1)
+CALC_WAIT = 120  # с; дольше ждать -- ответ 503
+# Сколько удалённых сценариев хранится ради «Вернуть». Новые удаления
+# вытесняют самые старые: число строк в базе ограничено.
+KEEP_DELETED = 50
 # Сколько сценариев можно сравнить сразу: график растёт с каждым.
 MAX_COMPARE = 12
 PLAN_SUFFIX = " (подобранное расписание)"
@@ -94,6 +102,11 @@ def create_app(test_config=None) -> Flask:
         # Задаём явно: иначе Flask-Limiter берёт значение, оставшееся
         # от предыдущего приложения (важно в тестах).
         RATELIMIT_ENABLED=True,
+        # Самая длинная форма -- несколько килобайт; больше -- ответ 413.
+        MAX_CONTENT_LENGTH=64 * 1024,
+        # Cookie сессии (в ней токен форм) не уходит с запросами,
+        # начатыми чужими сайтами.
+        SESSION_COOKIE_SAMESITE="Lax",
     )
     if test_config:
         app.config.update(test_config)
@@ -121,7 +134,17 @@ def create_app(test_config=None) -> Flask:
     app.jinja_env.globals["csrf_token"] = generate_csrf
     for code, message in ERROR_MESSAGES.items():
         app.register_error_handler(code, error_page(code, message))
+    app.after_request(security_headers)
     return app
+
+
+def security_headers(response: Response) -> Response:
+    """Страницы сайта нельзя встроить в чужой (кнопку «Удалить» не
+    подсунуть под чужую), а браузер не угадывает тип ответа."""
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("Referrer-Policy", "same-origin")
+    return response
 
 
 def create_tables(attempts: int = 10) -> None:
@@ -148,9 +171,12 @@ ERROR_MESSAGES = {
           "Обновите страницу и попробуйте снова."),
     404: "Страница не найдена",
     405: "Это действие выполняется только кнопкой на странице",
+    413: "Слишком большой запрос.",
     429: "Слишком много запросов. Подождите минуту и попробуйте снова.",
     500: ("На сервере произошла ошибка. Попробуйте ещё раз, а если "
           "она повторится — откройте сценарий заново."),
+    503: ("Сервер сейчас занят расчётами других пользователей. "
+          "Попробуйте через минуту."),
 }
 
 
@@ -180,10 +206,15 @@ def format_wait(value, limit) -> str:
 
 def calculate(scenario: Scenario) -> None:
     """Запускает моделирование и сохраняет результат вместо старого."""
-    summary, details = run_scenario(
-        scenario.arrivals, scenario.windows, scenario.mean_service,
-        scenario.days, scenario.window_cost, scenario.shift_hours,
-        scenario.service_cv)
+    if not CALC_SLOT.acquire(timeout=CALC_WAIT):
+        abort(503)
+    try:
+        summary, details = run_scenario(
+            scenario.arrivals, scenario.windows, scenario.mean_service,
+            scenario.days, scenario.window_cost, scenario.shift_hours,
+            scenario.service_cv)
+    finally:
+        CALC_SLOT.release()
     scenario.results.clear()  # старые результаты относятся к старым данным
     scenario.results.append(Run(**summary, details_json=json.dumps(details)))
 
@@ -232,9 +263,20 @@ def live_scenarios():
     return db.select(Scenario).where(Scenario.deleted_at.is_(None))
 
 
+# Номер больше 2**63 - 1 SQLite не принимает (OverflowError -> 500)
+MAX_ID = 2**63 - 1
+
+
+def any_scenario(scenario_id: int):
+    """Сценарий по номеру, в том числе удалённый, или None."""
+    if not 0 < scenario_id <= MAX_ID:
+        return None
+    return db.session.get(Scenario, scenario_id)
+
+
 def find_scenario(scenario_id: int):
     """Сценарий по номеру или None, если его нет или он удалён."""
-    scenario = db.session.get(Scenario, scenario_id)
+    scenario = any_scenario(scenario_id)
     return scenario if scenario and scenario.deleted_at is None else None
 
 
@@ -247,10 +289,15 @@ def get_scenario(scenario_id: int) -> Scenario:
 
 
 def purge_deleted() -> None:
-    """Окончательно удаляет сценарии, которые уже нельзя вернуть."""
-    old = db.session.scalars(db.select(Scenario).where(
-        Scenario.deleted_at < datetime.now() - UNDO_WINDOW))
-    for scenario in old:
+    """Окончательно удаляет сценарии, которые уже нельзя вернуть: старше
+    UNDO_WINDOW и сверх KEEP_DELETED самых свежих."""
+    deleted = db.select(Scenario).where(Scenario.deleted_at.is_not(None))
+    old = db.session.scalars(deleted.where(
+        Scenario.deleted_at < datetime.now() - UNDO_WINDOW)).all()
+    extra = db.session.scalars(deleted.order_by(
+        Scenario.deleted_at.desc(), Scenario.id.desc())
+        .offset(KEEP_DELETED)).all()
+    for scenario in {*old, *extra}:
         db.session.delete(scenario)  # вместе с результатами (cascade)
 
 
@@ -314,6 +361,10 @@ def demo():
 
 @bp.route("/scenarios")
 def scenario_list():
+    # Удалённые сценарии стираются и тогда, когда никто ничего не пишет:
+    # чужие данные не лежат в базе дольше, чем их можно вернуть
+    purge_deleted()
+    db.session.commit()
     return render_template("scenarios.html", scenarios=all_scenarios())
 
 
@@ -322,13 +373,18 @@ def scenario_list():
 def create():
     # «Копировать» на странице сценария открывает эту форму, заполненную
     # его параметрами (?copy=<id>). В базу ничего не пишется, пока
-    # пользователь не сохранит форму. Исходный сценарий читается только
-    # при открытии: на POST форма заполняется из отправленных данных.
+    # пользователь не сохранит форму. Данные исходного сценария берутся
+    # только при открытии: на POST форма заполняется из отправленных, а
+    # исходный нужен лишь для заголовка и «Отмены» (форма уходит на тот
+    # же адрес с ?copy=). Если его тем временем удалили -- это просто
+    # новая форма.
     source = None
     copy_id = request.args.get("copy", type=int)
-    if request.method == "GET" and copy_id is not None:
-        source = get_scenario(copy_id)
-    form = ScenarioForm(data=copy_data(source) if source else None)
+    opening = request.method == "GET"
+    if copy_id is not None:
+        source = get_scenario(copy_id) if opening else find_scenario(copy_id)
+    form = ScenarioForm(data=copy_data(source)
+                        if source and opening else None)
     # При пределе числа сценариев форма показывается снова, с
     # предупреждением: введённые данные не пропадают
     if form.validate_on_submit() and not scenario_limit_reached():
@@ -357,6 +413,10 @@ def copy_data(source: Scenario) -> dict:
     """Параметры сценария для формы новой копии: название с пометкой
     «(копия)», не длиннее, чем допускает форма."""
     data = form_data(source)
+    if source.plan_source:
+        # «Подобрано автоматически и проверено…» относится к подобранному
+        # расписанию; копия -- обычный сценарий, ручной
+        data["description"] = ""
     data["name"] = (source.name[:NAME_MAX - len(COPY_SUFFIX)].rstrip()
                     + COPY_SUFFIX)
     return data
@@ -407,7 +467,7 @@ def form_page(form: ScenarioForm, title: str, **extra):
     часам в браузере (static/hours.js), чтобы не расходиться с сервером."""
     return render_template("scenario_form.html", form=form, title=title,
                            max_hours=MAX_HOURS, max_arrivals=MAX_ARRIVALS,
-                           **extra)
+                           max_windows=MAX_WINDOWS, **extra)
 
 
 @bp.post("/scenarios/<int:scenario_id>/delete")
@@ -431,10 +491,13 @@ def restore(scenario_id: int):
     """Возвращает недавно удалённый сценарий."""
     if not ActionForm().validate_on_submit():
         abort(400)
-    scenario = db.get_or_404(Scenario, scenario_id)
-    if scenario.deleted_at is None:  # уже вернули (повторный клик)
+    scenario = any_scenario(scenario_id)
+    if scenario is not None and scenario.deleted_at is None:
+        # уже вернули (повторный клик)
         return redirect(url_for("main.detail", scenario_id=scenario.id))
-    if scenario.deleted_at < datetime.now() - UNDO_WINDOW:
+    # Строки нет -- её уже стёрли окончательно
+    if (scenario is None
+            or scenario.deleted_at < datetime.now() - UNDO_WINDOW):
         flash("Сценарий удалён слишком давно, вернуть его нельзя",
               "warning")
         return redirect(url_for("main.scenario_list"))
@@ -491,15 +554,26 @@ def optimize(scenario_id: int):
     if not PLANNER_SLOT.acquire(blocking=False):
         flash(BUSY_MESSAGE, "warning")
         return redirect(url_for("main.detail", scenario_id=source.id))
+    key = (source.id, source.created_at)
+    args = planner_args(source)
     try:
         started = time.perf_counter()
-        plan = plan_schedule(**planner_args(source))
+        plan = plan_schedule(**args)
     finally:
         PLANNER_SLOT.release()
-    # Пока шёл подбор, другие пользователи могли добавить сценарии.
-    if scenario_limit_reached():
-        return redirect(url_for("main.detail", scenario_id=source.id))
-    result = save_plan(source, plan, time.perf_counter() - started)
+    # Пока шёл подбор, сценарий могли изменить или удалить, а другие
+    # пользователи -- добавить сценарии. Сценарий читается из базы
+    # заново: объект этого запроса хранит значения до подбора.
+    db.session.expire_all()
+    current = db.session.scalars(
+        live_scenarios().where(Scenario.id == source.id)).first()
+    problem = stale_source_message(current, key, args)
+    if problem:
+        flash(problem, "warning")
+        if current is None:
+            return redirect(url_for("main.scenario_list"))
+        return redirect(url_for("main.detail", scenario_id=current.id))
+    result = save_plan(current, plan, time.perf_counter() - started)
     return redirect(url_for("main.detail", scenario_id=result.id))
 
 
@@ -607,6 +681,12 @@ def stream_plan(source: Scenario) -> Response:
             pass
         except Exception as error:  # передаём в ответ, а не теряем в потоке
             events.put(("error", error))
+        finally:
+            # Место освобождает сам подбор, когда он действительно
+            # закончился: после отмены он ещё дорабатывает текущую
+            # проверку расписания, и новый подбор не должен идти
+            # одновременно с ним
+            PLANNER_SLOT.release()
 
     @stream_with_context
     def generate():
@@ -616,7 +696,11 @@ def stream_plan(source: Scenario) -> Response:
             yield sse("failed", {"message": BUSY_MESSAGE})
             return
         started = time.perf_counter()
-        threading.Thread(target=work, daemon=True).start()
+        try:
+            threading.Thread(target=work, daemon=True).start()
+        except BaseException:
+            PLANNER_SLOT.release()
+            raise
         try:
             yield ": start\n\n"  # заголовки ответа уходят сразу
             while True:
@@ -654,7 +738,6 @@ def stream_plan(source: Scenario) -> Response:
                                             "Попробуйте ещё раз."})
         finally:
             stop.set()
-            PLANNER_SLOT.release()
 
     return Response(generate(), mimetype="text/event-stream",
                     headers={"Cache-Control": "no-cache",
@@ -751,7 +834,17 @@ def shortage_message(source: Scenario, hourly_p95) -> str:
     erlang = initial_schedule(source.arrivals, source.mean_service, limit,
                               max_windows=MAX_WINDOWS + 1)
     need = max(erlang[h] for h in bad)
-    if need > MAX_WINDOWS:
+    if source.service_cv < 1.0:
+        # Формула Эрланга считает разброс обслуживания большим
+        # (экспоненциальным); при меньшем она даёт окна с запасом и
+        # нижней оценкой не служит
+        if need > source.max_windows:
+            count = (f"больше {MAX_WINDOWS} {plural(MAX_WINDOWS)}"
+                     if need > MAX_WINDOWS else f"{need} {plural(need)}")
+            text += (f" По формуле Эрланга там нужно {count}, но это с "
+                     "запасом: формула считает разброс обслуживания "
+                     "большим, а при вашем хватит и меньшего числа.")
+    elif need > MAX_WINDOWS:
         text += (" По формуле Эрланга там нужно больше "
                  f"{MAX_WINDOWS} {plural(MAX_WINDOWS)}.")
     elif need > source.max_windows:

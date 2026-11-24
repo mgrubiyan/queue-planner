@@ -15,6 +15,8 @@ import textwrap
 from matplotlib.figure import Figure
 from matplotlib.ticker import FuncFormatter, MaxNLocator
 
+from services import QUEUE_TAIL
+
 # Цвета -- те же, что в static/style.css: синий (--ok) -- процентиль,
 # его светлый тон -- среднее, оранжевый (--bad-fill) -- норматив.
 MEAN_COLOR = "#b9cbea"
@@ -84,8 +86,8 @@ def hourly_chart(hourly: list, open_hour: int, limit: float,
 
 # Сколько времени после закрытия показывает график очереди, мин. При
 # перегрузке очередь дослуживается десятки часов, и на полной оси сам
-# рабочий день сжимается в узкую полосу.
-QUEUE_TAIL = 120
+# рабочий день сжимается в узкую полосу. QUEUE_TAIL (из services) --
+# столько профиль очереди и хранится.
 
 
 def duration(minutes: float) -> str:
@@ -107,8 +109,9 @@ def queue_chart(queue: list, open_hour: int, hours: int,
     """Средняя длина очереди в течение дня.
 
     overtime -- среднее время после закрытия, пока расходится очередь,
-    мин. Если очередь не успевает разойтись за QUEUE_TAIL, хвост
-    обрезается, а на графике написано, сколько он длится."""
+    мин. Если хотя бы в один день очередь не разошлась за QUEUE_TAIL,
+    хвост обрезается; когда и в среднем она расходится дольше, в
+    заголовке написано, сколько."""
     fig = Figure(figsize=(10, 3.4))
     ax = fig.subplots()
     queue, cut = crop_tail(queue, hours)
@@ -126,8 +129,11 @@ def queue_chart(queue: list, open_hour: int, hours: int,
     if cut:
         # Подпись в заголовке: внутри осей она легла бы на кривую
         ax.set_xlim(right=times[-1])
-        ax.set_title("Средняя длина очереди (показаны 2 ч после закрытия; "
-                     f"очередь расходится в среднем {duration(overtime)})")
+        title = "Средняя длина очереди (показаны 2 ч после закрытия"
+        if overtime >= QUEUE_TAIL:
+            title += (f"; очередь расходится в среднем "
+                      f"{duration(overtime)}")
+        ax.set_title(title + ")")
     return _to_base64(fig)
 
 
