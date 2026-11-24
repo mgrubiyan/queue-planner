@@ -22,6 +22,7 @@ NEW_SCENARIO_COLUMNS = {
     "max_windows": "INTEGER NOT NULL DEFAULT 30",
     "shift_hours": "INTEGER NOT NULL DEFAULT 1",
     "plan_source_json": "TEXT",
+    "deleted_at": "DATETIME",
 }
 
 
@@ -87,6 +88,10 @@ class Scenario(db.Model):
     # Снимок, а не ссылка: он не пропадёт, если исходный сценарий удалят.
     plan_source_json = db.Column(db.Text)
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.now)
+    # Удалённый сценарий несколько минут можно вернуть (кнопка «Вернуть»
+    # в сообщении об удалении), поэтому сначала он только помечается.
+    # Совсем он удаляется позже (app.purge_deleted).
+    deleted_at = db.Column(db.DateTime)
 
     results = db.relationship(
         "Run", back_populates="scenario", cascade="all, delete-orphan",
