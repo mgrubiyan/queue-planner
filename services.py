@@ -154,6 +154,10 @@ def half_width(values) -> float | None:
     """Половина ширины 95 % интервала по значениям групп (None -- нет
     разброса: например, в этот час никто не ждал)."""
     values = np.asarray(values, dtype=float)
+    # Меньше двух групп с клиентами (поток почти нулевой) -- разброс
+    # оценить не по чему
+    if values.size < 2:
+        return None
     half = T_975[values.size - 1] * values.std(ddof=1) / np.sqrt(values.size)
     return round(float(half), 4) if half >= 0.005 else None
 

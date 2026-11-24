@@ -275,17 +275,17 @@ def scenario_list():
 @limiter.limit(WRITE_LIMIT, methods=["POST"])
 def create():
     form = ScenarioForm()
-    if form.validate_on_submit():
-        if scenario_limit_reached():
-            return redirect(url_for("main.scenario_list"))
+    # При пределе числа сценариев форма показывается снова, с
+    # предупреждением: введённые данные не пропадают
+    if form.validate_on_submit() and not scenario_limit_reached():
         scenario = Scenario()
         fill_from_form(scenario, form)
         started = time.perf_counter()
         calculate(scenario)
         db.session.add(scenario)
         db.session.commit()
-        flash(f"Сценарий создан, расчёт занял "
-              f"{time.perf_counter() - started:.1f} с", "success")
+        flash("Сценарий создан, расчёт занял "
+              f"{format_number(time.perf_counter() - started)} с", "success")
         return redirect(url_for("main.detail", scenario_id=scenario.id))
     return render_template("scenario_form.html", form=form,
                            title="Новый сценарий")
@@ -308,6 +308,7 @@ def detail(scenario_id: int):
     return render_template("scenario_detail.html", scenario=scenario,
                            run=run, images=images,
                            changes=plan_changes(scenario),
+                           overload=overload_note(scenario),
                            action_form=ActionForm())
 
 
@@ -323,8 +324,11 @@ def edit(scenario_id: int):
         db.session.commit()
         flash("Изменения сохранены, результаты пересчитаны", "success")
         return redirect(url_for("main.detail", scenario_id=scenario.id))
+    # «Отмена» возвращает к этому сценарию, а не в общий список
     return render_template("scenario_form.html", form=form,
-                           title=f"Изменение: {scenario.name}")
+                           title=f"Изменение: {scenario.name}",
+                           cancel_url=url_for("main.detail",
+                                              scenario_id=scenario.id))
 
 
 @bp.post("/scenarios/<int:scenario_id>/delete")
@@ -569,6 +573,60 @@ def stale_source_message(current, key, args):
     return None
 
 
+def hour_ranges(scenario: Scenario, hours) -> str:
+    """Номера часов от открытия -> «09:00–11:00, 14:00–15:00»: соседние
+    часы сливаются в один промежуток."""
+    spans = []
+    for h in sorted(hours):
+        if spans and spans[-1][1] == h:
+            spans[-1][1] = h + 1
+        else:
+            spans.append([h, h + 1])
+    start = scenario.open_hour
+    return ", ".join(f"{start + a:02d}:00–{start + b:02d}:00"
+                     for a, b in spans)
+
+
+def overload_note(scenario: Scenario) -> str | None:
+    """Часы, в которых окна не справляются с потоком даже в среднем.
+
+    Загрузка окна rho = lambda * s / c (поток, чел/мин, на среднее время
+    обслуживания и на число окон). При rho >= 1 клиентов приходит не
+    меньше, чем окна успевают обслужить: очередь в такой час растёт и
+    переходит в следующий, и никакой объём имитации это не исправит.
+    """
+    service = scenario.mean_service
+    hours = [h for h, (rate, open_) in enumerate(zip(scenario.arrivals,
+                                                     scenario.windows))
+             if rate > 0 and rate * service >= 60 * open_]
+    if not hours:
+        return None
+    where = hour_ranges(scenario, hours)
+    if any(scenario.arrivals[h] * service > 60 * scenario.windows[h]
+           for h in hours):
+        text = (f"Окна не справляются с потоком: {where}. В эти часы "
+                "клиентов приходит больше, чем открытые окна успевают "
+                "обслужить, поэтому очередь растёт весь час и переходит "
+                "в следующий.")
+    else:  # загрузка ровно 100 %
+        text = (f"Окна работают на пределе: {where}. В эти часы окна "
+                "в среднем успевают обслужить ровно столько клиентов, "
+                "сколько приходит: запаса нет, и любая случайная задержка "
+                "копит очередь, которая переходит в следующий час.")
+    staffed = [h for h in hours if scenario.windows[h] > 0]
+    if staffed:
+        h = max(staffed, key=lambda h: (scenario.arrivals[h]
+                                        / scenario.windows[h]))
+        open_ = scenario.windows[h]
+        capacity = 60 / service * open_
+        windows = plural(open_, ("окна", "окон", "окон"))
+        text += (f" Например, {scenario.hour_labels[h]} приходит в среднем "
+                 f"{scenario.arrivals[h]} чел/ч, а {open_} {windows} при "
+                 f"обслуживании {format_number(service)} мин хватает "
+                 f"примерно на {format_number(capacity, 0)} чел/ч.")
+    return text
+
+
 def shortage_message(source: Scenario, hourly_p95) -> str:
     """Почему норматив недостижим: каких часов и скольких окон не хватает."""
     limit = source.wait_limit
@@ -577,8 +635,11 @@ def shortage_message(source: Scenario, hourly_p95) -> str:
     if not bad:
         return (f"Норматив выполнить не удалось: в помещении {room}. "
                 "Показано лучшее найденное расписание.")
-    labels = ", ".join(source.hour_labels[h] for h in bad)
-    text = (f"В помещении {room}, и даже когда открыты все, "
+    labels = ("весь день" if len(bad) == source.hours
+              else hour_ranges(source, bad))
+    opened = ("когда оно открыто" if source.max_windows == 1
+              else "когда открыты все")
+    text = (f"В помещении {room}, и даже {opened}, "
             f"норматив нарушен: {labels}.")
     # Оценка снизу по формуле Эрланга: сколько окон нужно в этих часах
     # без учёта очереди из соседних часов. Потолок на одно окно выше

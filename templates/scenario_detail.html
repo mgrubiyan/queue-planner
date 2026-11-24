@@ -95,7 +95,8 @@
             (±&nbsp;{{ run.worst_hour_ci|num }} мин) — результат на границе
             норматива.
           {% endif %}
-          {% if not (plan and plan.shortage) %}Нажмите «Подобрать расписание».{% endif %}
+          {# Кнопка подбора есть только у неподобранного сценария #}
+          {% if not plan %}Нажмите «Подобрать расписание».{% endif %}
         {% endif %}
       </p>
     </div>
@@ -108,7 +109,9 @@
         <div class="gauge__limit" style="left: {{ limit_pos }}%"></div>
       </div>
       <div class="gauge__scale">
-        <span style="left: 0">0</span>
+        {# Норматив у самого начала шкалы (худший час во много раз
+           дольше) -- его подпись встала бы на «0» #}
+        {% if limit_pos >= 15 %}<span style="left: 0">0</span>{% endif %}
         <span class="gauge__limit-label" style="left: {{ limit_pos }}%; transform: translateX(-{{ limit_pos }}%)">норматив {{ limit|num }}</span>
       </div>
     </div>
@@ -117,6 +120,9 @@
     <div class="verdict verdict--bad verdict--note">
       В среднем {{ run.unserved_per_day|num }} клиента в день остаются необслуженными.
     </div>
+  {% endif %}
+  {% if overload %}
+    <div class="verdict verdict--bad verdict--note">{{ overload }}</div>
   {% endif %}
 
   <div class="cards">

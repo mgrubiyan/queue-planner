@@ -85,8 +85,14 @@ class ScenarioForm(RussianForm):
         if any(v < 0 or v > MAX_ARRIVALS for v in values):
             raise ValidationError(
                 f"Поток в час должен быть от 0 до {MAX_ARRIVALS}")
-        if (self.open_hour.data is not None
-                and self.open_hour.data + len(values) > 24):
+        if not any(values):
+            raise ValidationError("Хотя бы в один час должны приходить "
+                                  "клиенты — иначе моделировать нечего")
+        # Час открытия вне 0-23 уже отмечен у своего поля: вторая ошибка
+        # «за полночь» здесь только запутала бы
+        start = self.open_hour.data
+        if start is not None and 0 <= start <= 23 \
+                and start + len(values) > 24:
             raise ValidationError("Рабочий день не должен заходить "
                                   "за полночь")
 
@@ -105,8 +111,10 @@ class ScenarioForm(RussianForm):
         except ValidationError:
             return  # ошибку уже показали у поля «Поток»
         if len(values) != hours:
+            word = plural(hours, ("число", "числа", "чисел"))
             raise ValidationError(
-                f"Нужно {hours} чисел — столько же, сколько часов в потоке")
+                f"Нужно {hours} {word} — столько же, сколько часов "
+                "в потоке")
         if values and values[-1] == 0:
             raise ValidationError(
                 "В последний час должно работать хотя бы одно окно, "
