@@ -11,6 +11,8 @@
   </div>
   <div class="actions">
     <a class="btn" href="{{ url_for('main.edit', scenario_id=scenario.id) }}">Изменить</a>
+    <a class="btn" href="{{ url_for('main.create', copy=scenario.id) }}"
+       title="Новый сценарий с теми же параметрами — чтобы изменить и сравнить">Копировать</a>
     {# Неизменённое подобранное расписание подбирать заново незачем:
        получилась бы точная копия (см. optimize в app.py). #}
     {% if not scenario.plan_source %}

@@ -275,7 +275,15 @@ def scenario_list():
 @bp.route("/scenarios/new", methods=["GET", "POST"])
 @limiter.limit(WRITE_LIMIT, methods=["POST"])
 def create():
-    form = ScenarioForm()
+    # «Копировать» на странице сценария открывает эту форму, заполненную
+    # его параметрами (?copy=<id>). В базу ничего не пишется, пока
+    # пользователь не сохранит форму. Исходный сценарий читается только
+    # при открытии: на POST форма заполняется из отправленных данных.
+    source = None
+    copy_id = request.args.get("copy", type=int)
+    if request.method == "GET" and copy_id is not None:
+        source = db.get_or_404(Scenario, copy_id)
+    form = ScenarioForm(data=copy_data(source) if source else None)
     # При пределе числа сценариев форма показывается снова, с
     # предупреждением: введённые данные не пропадают
     if form.validate_on_submit() and not scenario_limit_reached():
@@ -288,7 +296,24 @@ def create():
         flash("Сценарий создан, расчёт занял "
               f"{format_number(time.perf_counter() - started)} с", "success")
         return redirect(url_for("main.detail", scenario_id=scenario.id))
+    if source:
+        return form_page(form, f"Копия: {source.name}",
+                         cancel_url=url_for("main.detail",
+                                            scenario_id=source.id))
     return form_page(form, "Новый сценарий")
+
+
+COPY_SUFFIX = " (копия)"
+NAME_MAX = 100  # Length(max=100) у поля name
+
+
+def copy_data(source: Scenario) -> dict:
+    """Параметры сценария для формы новой копии: название с пометкой
+    «(копия)», не длиннее, чем допускает форма."""
+    data = form_data(source)
+    data["name"] = (source.name[:NAME_MAX - len(COPY_SUFFIX)].rstrip()
+                    + COPY_SUFFIX)
+    return data
 
 
 @bp.route("/scenarios/<int:scenario_id>")
