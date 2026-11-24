@@ -208,6 +208,12 @@ class AppTest(unittest.TestCase):
         self.assertIn("hours.js", html)
         # Час закрытия -- только для редактора, серверу не отправляется
         self.assertNotIn('name="close_hour"', html)
+        # Загрузка CSV читается в браузере: поле файла без name (форма не
+        # multipart, иначе на сервер ушло бы имя файла вместо данных)
+        file_input = re.search(r"<input[^>]*type=\"file\"[^>]*>", html)
+        self.assertIsNotNone(file_input)
+        self.assertNotIn("name=", file_input.group(0))
+        self.assertIn('data-role="preset"', html)
 
     def test_tiny_flow_has_no_nan(self):
         scenario_id = self.create(arrivals="0, 0, 1", windows="1, 1, 1")
