@@ -4,6 +4,8 @@
 На сервере: gunicorn "app:create_app()" (см. deploy/README.md).
 База данных SQLite создаётся автоматически в папке instance/.
 """
+import csv
+import io
 import json
 import os
 import queue
@@ -730,6 +732,50 @@ def plan_changes(scenario: Scenario) -> list | None:
                      "p95_before": p95_before, "p95_after": p95_after,
                      "reason": reason})
     return rows
+
+
+# Столбцы выгрузки по часам. Тот же порядок понимает загрузка профиля
+# в форме (static/hours.js): «Клиентов в час» и «Окон открыто».
+EXPORT_COLUMNS = ("Час", "Клиентов в час", "Окон открыто",
+                  "Сотрудников на смене", "Среднее ожидание, мин",
+                  "95 % ждут не дольше, мин", "Погрешность 95 %, ± мин",
+                  "Норматив выполнен")
+
+
+def csv_number(value) -> str:
+    """Число для русского Excel: десятичная запятая, без пробелов."""
+    if value is None:
+        return ""
+    return f"{value:.2f}".replace(".", ",")
+
+
+@bp.route("/scenarios/<int:scenario_id>/export.csv")
+def export(scenario_id: int):
+    """Таблица по часам в CSV для Excel: «;» между столбцами, десятичная
+    запятая, UTF-8 с BOM (без него Excel показывает кириллицу кракозябрами).
+
+    Название сценария в файл не пишется: его вводит кто угодно, и строка
+    вида «=HYPERLINK(...)» стала бы в Excel формулой."""
+    scenario = db.get_or_404(Scenario, scenario_id)
+    run = scenario.latest
+    if not run:
+        abort(404)
+    errors = run.ci.get("hourly_p95") or [None] * scenario.hours
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, delimiter=";", lineterminator="\r\n")
+    writer.writerow(EXPORT_COLUMNS)
+    rows = zip(scenario.hour_labels, scenario.arrivals, scenario.windows,
+               scenario.staff_on_shift, run.details["hourly"], errors)
+    for label, arrivals, windows, staff, hourly, error in rows:
+        p95 = hourly["p95_wait"]
+        writer.writerow([label, arrivals, windows, staff,
+                         csv_number(hourly["mean_wait"]), csv_number(p95),
+                         csv_number(error),
+                         "да" if p95 <= scenario.wait_limit else "нет"])
+    return Response(
+        "\ufeff" + buffer.getvalue(), mimetype="text/csv",
+        headers={"Content-Disposition":
+                 f"attachment; filename=scenario-{scenario.id}.csv"})
 
 
 @bp.route("/compare")

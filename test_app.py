@@ -329,6 +329,31 @@ class AppTest(unittest.TestCase):
         self.assertEqual(charts.duration(6000.0), "100,0 ч")
         self.assertEqual(charts.duration(45.2), "45 мин")
 
+    def test_export_csv_for_excel(self):
+        scenario_id = self.create(name="=HYPERLINK(\"x\")",
+                                  arrivals="20, 40, 20", windows="2, 3, 2")
+        response = self.client.get(f"/scenarios/{scenario_id}/export.csv")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.mimetype, "text/csv")
+        self.assertIn(f"filename=scenario-{scenario_id}.csv",
+                      response.headers["Content-Disposition"])
+        text = response.get_data(as_text=True)
+        self.assertTrue(text.startswith("\ufeff"))  # BOM для Excel
+        lines = text.lstrip("\ufeff").splitlines()
+        self.assertEqual(len(lines), 4)  # заголовок + 3 часа
+        self.assertTrue(lines[0].startswith("Час;Клиентов в час;Окон"))
+        cells = lines[2].split(";")
+        self.assertEqual(cells[:3], ["10:00–11:00", "40", "3"])
+        self.assertRegex(cells[4], r"^\d+,\d{2}$")  # десятичная запятая
+        self.assertIn(cells[7], ("да", "нет"))
+        # Название (его вводит кто угодно) в файл не попадает: строка
+        # с «=» стала бы в Excel формулой
+        self.assertNotIn("HYPERLINK", text)
+
+    def test_export_missing_scenario_is_404(self):
+        self.assertEqual(
+            self.client.get("/scenarios/999/export.csv").status_code, 404)
+
     def test_number_range_validated(self):
         page = self.client.post("/scenarios/new",
                                 data={**VALID, "mean_service": "0"})
