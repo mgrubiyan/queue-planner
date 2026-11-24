@@ -4,18 +4,22 @@
 На сервере: gunicorn "app:create_app()" (см. deploy/README.md).
 База данных SQLite создаётся автоматически в папке instance/.
 """
+import csv
+import io
 import json
 import os
 import queue
 import secrets
 import threading
 import time
+from datetime import datetime, timedelta
 
 from flask import (Blueprint, Flask, Response, abort, current_app, flash,
                    redirect, render_template, request, stream_with_context,
                    url_for)
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
+from flask_wtf.csrf import generate_csrf
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import selectinload
 from werkzeug.middleware.proxy_fix import ProxyFix
@@ -54,6 +58,7 @@ DEMO_SCENARIO = {
     "arrivals": [20, 35, 45, 30, 15, 40, 45, 25],
     "windows": [3] * 8,
     "mean_service": 4.0,
+    "service_cv": 1.0,
     "wait_limit": 10.0,
     "window_cost": 500.0,
     "max_windows": 6,
@@ -110,6 +115,10 @@ def create_app(test_config=None) -> Flask:
     app.register_blueprint(bp)
     app.add_template_filter(format_number, "num")
     app.add_template_filter(format_wait, "wait")
+    app.add_template_filter(charts.duration, "duration")
+    # Токен для кнопки «Вернуть» в сообщениях base.html: шаблон страницы
+    # может не передавать форму
+    app.jinja_env.globals["csrf_token"] = generate_csrf
     for code, message in ERROR_MESSAGES.items():
         app.register_error_handler(code, error_page(code, message))
     return app
@@ -173,7 +182,8 @@ def calculate(scenario: Scenario) -> None:
     """Запускает моделирование и сохраняет результат вместо старого."""
     summary, details = run_scenario(
         scenario.arrivals, scenario.windows, scenario.mean_service,
-        scenario.days, scenario.window_cost, scenario.shift_hours)
+        scenario.days, scenario.window_cost, scenario.shift_hours,
+        scenario.service_cv)
     scenario.results.clear()  # старые результаты относятся к старым данным
     scenario.results.append(Run(**summary, details_json=json.dumps(details)))
 
@@ -185,6 +195,7 @@ def fill_from_form(scenario: Scenario, form: ScenarioForm) -> None:
     scenario.arrivals = parse_int_list(form.arrivals.data)
     scenario.windows = parse_int_list(form.windows.data)
     scenario.mean_service = form.mean_service.data
+    scenario.service_cv = form.service_cv.data
     scenario.days = current_app.config["SIM_DAYS"]
     scenario.wait_limit = form.wait_limit.data
     scenario.window_cost = form.window_cost.data
@@ -204,6 +215,7 @@ def form_data(scenario: Scenario) -> dict:
         "arrivals": ", ".join(map(str, scenario.arrivals)),
         "windows": ", ".join(map(str, scenario.windows)),
         "mean_service": scenario.mean_service,
+        "service_cv": scenario.service_cv,
         "wait_limit": scenario.wait_limit,
         "window_cost": scenario.window_cost,
         "max_windows": scenario.max_windows,
@@ -211,10 +223,41 @@ def form_data(scenario: Scenario) -> dict:
     }
 
 
+# Сколько времени удалённый сценарий можно вернуть
+UNDO_WINDOW = timedelta(minutes=10)
+
+
+def live_scenarios():
+    """Запрос сценариев без удалённых."""
+    return db.select(Scenario).where(Scenario.deleted_at.is_(None))
+
+
+def find_scenario(scenario_id: int):
+    """Сценарий по номеру или None, если его нет или он удалён."""
+    scenario = db.session.get(Scenario, scenario_id)
+    return scenario if scenario and scenario.deleted_at is None else None
+
+
+def get_scenario(scenario_id: int) -> Scenario:
+    """Как db.get_or_404, но удалённый сценарий тоже даёт 404."""
+    scenario = find_scenario(scenario_id)
+    if scenario is None:
+        abort(404)
+    return scenario
+
+
+def purge_deleted() -> None:
+    """Окончательно удаляет сценарии, которые уже нельзя вернуть."""
+    old = db.session.scalars(db.select(Scenario).where(
+        Scenario.deleted_at < datetime.now() - UNDO_WINDOW))
+    for scenario in old:
+        db.session.delete(scenario)  # вместе с результатами (cascade)
+
+
 def all_scenarios(limit=None) -> list:
     # Результаты загружаются одним запросом сразу для всех сценариев,
     # а не отдельным запросом на каждую строку таблицы.
-    query = (db.select(Scenario).order_by(Scenario.created_at.desc())
+    query = (live_scenarios().order_by(Scenario.created_at.desc())
              .options(selectinload(Scenario.results)).limit(limit))
     return db.session.execute(query).scalars().all()
 
@@ -225,7 +268,8 @@ LIMIT_MESSAGE = ("Достигнут предел числа сценариев 
 
 def scenario_limit_reached(notify: bool = True) -> bool:
     """True (и сообщение пользователю), если сценариев уже слишком много."""
-    count = db.session.scalar(db.select(db.func.count(Scenario.id)))
+    count = db.session.scalar(db.select(db.func.count(Scenario.id))
+                              .where(Scenario.deleted_at.is_(None)))
     if count >= current_app.config["MAX_SCENARIOS"]:
         if notify:
             flash(LIMIT_MESSAGE, "warning")
@@ -258,6 +302,7 @@ def demo():
         abort(400)
     if scenario_limit_reached():
         return redirect(url_for("main.scenario_list"))
+    purge_deleted()
     scenario = Scenario(**DEMO_SCENARIO,
                         days=current_app.config["SIM_DAYS"])
     calculate(scenario)
@@ -275,10 +320,19 @@ def scenario_list():
 @bp.route("/scenarios/new", methods=["GET", "POST"])
 @limiter.limit(WRITE_LIMIT, methods=["POST"])
 def create():
-    form = ScenarioForm()
+    # «Копировать» на странице сценария открывает эту форму, заполненную
+    # его параметрами (?copy=<id>). В базу ничего не пишется, пока
+    # пользователь не сохранит форму. Исходный сценарий читается только
+    # при открытии: на POST форма заполняется из отправленных данных.
+    source = None
+    copy_id = request.args.get("copy", type=int)
+    if request.method == "GET" and copy_id is not None:
+        source = get_scenario(copy_id)
+    form = ScenarioForm(data=copy_data(source) if source else None)
     # При пределе числа сценариев форма показывается снова, с
     # предупреждением: введённые данные не пропадают
     if form.validate_on_submit() and not scenario_limit_reached():
+        purge_deleted()
         scenario = Scenario()
         fill_from_form(scenario, form)
         started = time.perf_counter()
@@ -288,12 +342,29 @@ def create():
         flash("Сценарий создан, расчёт занял "
               f"{format_number(time.perf_counter() - started)} с", "success")
         return redirect(url_for("main.detail", scenario_id=scenario.id))
+    if source:
+        return form_page(form, f"Копия: {source.name}",
+                         cancel_url=url_for("main.detail",
+                                            scenario_id=source.id))
     return form_page(form, "Новый сценарий")
+
+
+COPY_SUFFIX = " (копия)"
+NAME_MAX = 100  # Length(max=100) у поля name
+
+
+def copy_data(source: Scenario) -> dict:
+    """Параметры сценария для формы новой копии: название с пометкой
+    «(копия)», не длиннее, чем допускает форма."""
+    data = form_data(source)
+    data["name"] = (source.name[:NAME_MAX - len(COPY_SUFFIX)].rstrip()
+                    + COPY_SUFFIX)
+    return data
 
 
 @bp.route("/scenarios/<int:scenario_id>")
 def detail(scenario_id: int):
-    scenario = db.get_or_404(Scenario, scenario_id)
+    scenario = get_scenario(scenario_id)
     run = scenario.latest
     images = {}
     if run:
@@ -302,7 +373,8 @@ def detail(scenario_id: int):
             details["hourly"], scenario.open_hour, scenario.wait_limit,
             run.ci.get("hourly_p95"))
         images["queue"] = charts.queue_chart(
-            details["queue"], scenario.open_hour, scenario.hours)
+            details["queue"], scenario.open_hour, scenario.hours,
+            run.overtime)
         images["histogram"] = charts.histogram_chart(
             details["histogram"], run.p_wait)
     return render_template("scenario_detail.html", scenario=scenario,
@@ -315,7 +387,7 @@ def detail(scenario_id: int):
 @bp.route("/scenarios/<int:scenario_id>/edit", methods=["GET", "POST"])
 @limiter.limit(WRITE_LIMIT, methods=["POST"])
 def edit(scenario_id: int):
-    scenario = db.get_or_404(Scenario, scenario_id)
+    scenario = get_scenario(scenario_id)
     # На GET форма заполняется из БД, на POST -- из отправленных данных.
     form = ScenarioForm(data=form_data(scenario))
     if form.validate_on_submit():
@@ -341,14 +413,38 @@ def form_page(form: ScenarioForm, title: str, **extra):
 @bp.post("/scenarios/<int:scenario_id>/delete")
 @limiter.limit(WRITE_LIMIT)
 def delete(scenario_id: int):
-    scenario = db.get_or_404(Scenario, scenario_id)
+    scenario = get_scenario(scenario_id)
     if not ActionForm().validate_on_submit():
         abort(400)
-    name = scenario.name  # после commit объект удалён, читаем заранее
-    db.session.delete(scenario)
+    purge_deleted()
+    scenario.deleted_at = datetime.now()
     db.session.commit()
-    flash(f"Сценарий «{name}» удалён", "success")
+    # Категория несёт номер сценария: base.html показывает у сообщения
+    # кнопку «Вернуть»
+    flash(f"Сценарий «{scenario.name}» удалён", f"undo:{scenario.id}")
     return redirect(url_for("main.scenario_list"))
+
+
+@bp.post("/scenarios/<int:scenario_id>/restore")
+@limiter.limit(WRITE_LIMIT)
+def restore(scenario_id: int):
+    """Возвращает недавно удалённый сценарий."""
+    if not ActionForm().validate_on_submit():
+        abort(400)
+    scenario = db.get_or_404(Scenario, scenario_id)
+    if scenario.deleted_at is None:  # уже вернули (повторный клик)
+        return redirect(url_for("main.detail", scenario_id=scenario.id))
+    if scenario.deleted_at < datetime.now() - UNDO_WINDOW:
+        flash("Сценарий удалён слишком давно, вернуть его нельзя",
+              "warning")
+        return redirect(url_for("main.scenario_list"))
+    # Пока сценарий был удалён, его место могли занять новые
+    if scenario_limit_reached():
+        return redirect(url_for("main.scenario_list"))
+    scenario.deleted_at = None
+    db.session.commit()
+    flash(f"Сценарий «{scenario.name}» возвращён", "success")
+    return redirect(url_for("main.detail", scenario_id=scenario.id))
 
 
 @bp.post("/scenarios/<int:scenario_id>/optimize")
@@ -361,7 +457,7 @@ def optimize(scenario_id: int):
     static/planner.js), ход подбора передаётся по мере расчёта, чтобы
     показать его в окне прогресса.
     """
-    source = db.get_or_404(Scenario, scenario_id)
+    source = get_scenario(scenario_id)
     if not ActionForm().validate_on_submit():
         abort(400)
     live = "text/event-stream" in request.headers.get("Accept", "")
@@ -415,6 +511,7 @@ def planner_args(source: Scenario) -> dict:
     # под случайности одной выборки.
     return {"arrivals_per_hour": source.arrivals,
             "mean_service": source.mean_service,
+            "service_cv": source.service_cv,
             "limit": source.wait_limit,
             "days": planning_days(source),
             "max_windows": source.max_windows,
@@ -543,7 +640,7 @@ def stream_plan(source: Scenario) -> Response:
             for _ in range(2):
                 time.sleep(0.15)
                 yield ": saving\n\n"
-            current = db.session.get(Scenario, source_key[0])
+            current = find_scenario(source_key[0])
             problem = stale_source_message(current, source_key, args)
             if problem:
                 yield sse("failed", {"message": problem})
@@ -703,6 +800,50 @@ def plan_changes(scenario: Scenario) -> list | None:
                      "p95_before": p95_before, "p95_after": p95_after,
                      "reason": reason})
     return rows
+
+
+# Столбцы выгрузки по часам. Тот же порядок понимает загрузка профиля
+# в форме (static/hours.js): «Клиентов в час» и «Окон открыто».
+EXPORT_COLUMNS = ("Час", "Клиентов в час", "Окон открыто",
+                  "Сотрудников на смене", "Среднее ожидание, мин",
+                  "95 % ждут не дольше, мин", "Погрешность 95 %, ± мин",
+                  "Норматив выполнен")
+
+
+def csv_number(value) -> str:
+    """Число для русского Excel: десятичная запятая, без пробелов."""
+    if value is None:
+        return ""
+    return f"{value:.2f}".replace(".", ",")
+
+
+@bp.route("/scenarios/<int:scenario_id>/export.csv")
+def export(scenario_id: int):
+    """Таблица по часам в CSV для Excel: «;» между столбцами, десятичная
+    запятая, UTF-8 с BOM (без него Excel показывает кириллицу кракозябрами).
+
+    Название сценария в файл не пишется: его вводит кто угодно, и строка
+    вида «=HYPERLINK(...)» стала бы в Excel формулой."""
+    scenario = get_scenario(scenario_id)
+    run = scenario.latest
+    if not run:
+        abort(404)
+    errors = run.ci.get("hourly_p95") or [None] * scenario.hours
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, delimiter=";", lineterminator="\r\n")
+    writer.writerow(EXPORT_COLUMNS)
+    rows = zip(scenario.hour_labels, scenario.arrivals, scenario.windows,
+               scenario.staff_on_shift, run.details["hourly"], errors)
+    for label, arrivals, windows, staff, hourly, error in rows:
+        p95 = hourly["p95_wait"]
+        writer.writerow([label, arrivals, windows, staff,
+                         csv_number(hourly["mean_wait"]), csv_number(p95),
+                         csv_number(error),
+                         "да" if p95 <= scenario.wait_limit else "нет"])
+    return Response(
+        "\ufeff" + buffer.getvalue(), mimetype="text/csv",
+        headers={"Content-Disposition":
+                 f"attachment; filename=scenario-{scenario.id}.csv"})
 
 
 @bp.route("/compare")

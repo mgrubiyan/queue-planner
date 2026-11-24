@@ -32,14 +32,15 @@ class Experiment:
 
 
 def run_days(arrivals_per_hour, windows, mean_service, days,
-             sample=MAIN_SAMPLE) -> Experiment:
-    """Имитирует `days` рабочих дней подряд на выборке клиентов `sample`."""
+             sample=MAIN_SAMPLE, service_cv=1.0) -> Experiment:
+    """Имитирует `days` рабочих дней подряд на выборке клиентов `sample`.
+    service_cv -- разброс времени обслуживания (см. sim.simulate)."""
     rates = [count / 60.0 for count in arrivals_per_hour]
     rng = Random(sample)
     rows, overtimes = [], []
     busy, unserved = 0.0, 0
     for day in range(days):
-        res = simulate(rates, windows, mean_service, rng)
+        res = simulate(rates, windows, mean_service, rng, service_cv)
         rows.extend((day, arrived, wait) for arrived, wait in res.customers)
         busy += res.area_busy
         overtimes.append(res.overtime)
@@ -117,9 +118,11 @@ def summarize(exp: Experiment, windows, hourly_pay: float,
 
 
 def run_scenario(arrivals_per_hour, windows, mean_service, days,
-                 hourly_pay, shift_hours=1) -> tuple[dict, dict]:
+                 hourly_pay, shift_hours=1,
+                 service_cv=1.0) -> tuple[dict, dict]:
     """Полный прогон: (итоговые показатели, данные для графиков)."""
-    exp = run_days(arrivals_per_hour, windows, mean_service, days)
+    exp = run_days(arrivals_per_hour, windows, mean_service, days,
+                   service_cv=service_cv)
     hourly = hourly_stats(exp)
     details = {
         "hourly": [

@@ -22,6 +22,8 @@ NEW_SCENARIO_COLUMNS = {
     "max_windows": "INTEGER NOT NULL DEFAULT 30",
     "shift_hours": "INTEGER NOT NULL DEFAULT 1",
     "plan_source_json": "TEXT",
+    "deleted_at": "DATETIME",
+    "service_cv": "REAL NOT NULL DEFAULT 1.0",
 }
 
 
@@ -73,6 +75,9 @@ class Scenario(db.Model):
     arrivals_json = db.Column(db.Text, nullable=False)  # клиентов в час
     windows_json = db.Column(db.Text, nullable=False)   # открытых окон
     mean_service = db.Column(db.Float, nullable=False)  # мин
+    # Коэффициент вариации времени обслуживания: 1 -- экспоненциальное
+    # (так считались все сценарии до появления параметра), 0 -- постоянное
+    service_cv = db.Column(db.Float, nullable=False, default=1.0)
     # Сколько дней имитировать: SIM_DAYS из настроек приложения, меньше --
     # только у подобранного расписания большого сценария (planning_days).
     days = db.Column(db.Integer, nullable=False)
@@ -87,6 +92,10 @@ class Scenario(db.Model):
     # Снимок, а не ссылка: он не пропадёт, если исходный сценарий удалят.
     plan_source_json = db.Column(db.Text)
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.now)
+    # Удалённый сценарий несколько минут можно вернуть (кнопка «Вернуть»
+    # в сообщении об удалении), поэтому сначала он только помечается.
+    # Совсем он удаляется позже (app.purge_deleted).
+    deleted_at = db.Column(db.DateTime)
 
     results = db.relationship(
         "Run", back_populates="scenario", cascade="all, delete-orphan",
@@ -121,6 +130,10 @@ class Scenario(db.Model):
     def hour_labels(self) -> list:
         return [f"{h:02d}:00–{h + 1:02d}:00"
                 for h in range(self.open_hour, self.close_hour)]
+
+    @property
+    def exponential_service(self) -> bool:
+        return self.service_cv >= 1.0
 
     @property
     def window_hours(self) -> int:

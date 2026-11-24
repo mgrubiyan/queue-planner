@@ -3,7 +3,9 @@
 Модель: клиенты приходят по неоднородному пуассоновскому потоку
 (интенсивность постоянна внутри часа и меняется от часа к часу), встают
 в единую очередь FIFO и обслуживаются любым свободным окном. Время
-обслуживания экспоненциальное. Число открытых окон задаётся по часам.
+обслуживания по умолчанию экспоненциальное (M/M/c); разброс можно
+уменьшить: гамма-распределение с коэффициентом вариации cv (0 < cv < 1)
+или постоянное время (cv = 0). Число открытых окон задаётся по часам.
 
 Принятые допущения (их нужно уметь объяснить на защите):
   * Поток внутри часа пуассоновский. Если разыгранный интервал
@@ -46,12 +48,16 @@ class Result:
         return max(0.0, self.end_time - self.day_end)
 
 
-def simulate(rates, windows, mean_service: float, rng: Random) -> Result:
+def simulate(rates, windows, mean_service: float, rng: Random,
+             service_cv: float = 1.0) -> Result:
     """Один прогон рабочего дня.
 
-    rates   -- интенсивность потока по часам, клиентов в МИНУТУ
-    windows -- число открытых окон по часам
-    rng     -- экземпляр random.Random(seed) для воспроизводимости
+    rates      -- интенсивность потока по часам, клиентов в МИНУТУ
+    windows    -- число открытых окон по часам
+    rng        -- экземпляр random.Random(seed) для воспроизводимости
+    service_cv -- коэффициент вариации времени обслуживания
+                  (стандартное отклонение / среднее): 1 -- экспоненциальное
+                  распределение, меньше -- гамма, 0 -- постоянное время
     """
     hours = len(rates)
     if len(windows) != hours:
@@ -60,6 +66,18 @@ def simulate(rates, windows, mean_service: float, rng: Random) -> Result:
     service_rate = 1.0 / mean_service
     arrival_rng = Random(rng.getrandbits(64))
     service_rng = Random(rng.getrandbits(64))
+
+    def service_time() -> float:
+        if service_cv >= 1.0:
+            # Тот же вызов, что и до появления параметра: прежние
+            # сценарии считаются на тех же случайных числах
+            return service_rng.expovariate(service_rate)
+        if service_cv <= 0.0:
+            return mean_service
+        # Гамма с формой k = 1/cv^2 и масштабом mean/k: среднее mean,
+        # коэффициент вариации cv
+        shape = 1.0 / service_cv ** 2
+        return service_rng.gammavariate(shape, mean_service / shape)
 
     def next_arrival(t: float):
         # Следующий приход после t или None, если день закончился.
@@ -109,7 +127,7 @@ def simulate(rates, windows, mean_service: float, rng: Random) -> Result:
             busy -= 1
             start_service(now)
         else:
-            queue.append((now, service_rng.expovariate(service_rate)))
+            queue.append((now, service_time()))
             start_service(now)
             nxt = next_arrival(now)
             if nxt is not None:

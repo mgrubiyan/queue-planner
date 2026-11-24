@@ -2,8 +2,8 @@
 import re
 
 from flask_wtf import FlaskForm
-from wtforms import (FloatField, IntegerField, StringField, SubmitField,
-                     TextAreaField)
+from wtforms import (FloatField, IntegerField, SelectField, StringField,
+                     SubmitField, TextAreaField)
 from wtforms.validators import (DataRequired, InputRequired, Length,
                                 NumberRange, Optional, ValidationError)
 
@@ -11,6 +11,12 @@ from planner import MAX_WINDOWS
 
 MAX_HOURS = 14       # максимальная длительность рабочего дня, ч
 MAX_ARRIVALS = 200   # максимум клиентов в час (ограничивает время расчёта)
+# Варианты разброса времени обслуживания: коэффициент вариации и подпись
+SERVICE_SPREADS = [
+    (1.0, "Большой — экспоненциальное распределение (M/M/c)"),
+    (0.5, "Умеренный — гамма-распределение, вариация 0,5"),
+    (0.0, "Нет — каждый клиент ровно среднее время"),
+]
 
 
 def plural(n: int, forms=("окно", "окна", "окон")) -> str:
@@ -72,6 +78,12 @@ class ScenarioForm(RussianForm):
     mean_service = FloatField(
         "Среднее время обслуживания, мин", default=4.0,
         validators=[InputRequired(), NumberRange(0.5, 60)])
+    # Коэффициент вариации времени обслуживания (см. sim.simulate)
+    service_cv = SelectField(
+        "Разброс времени обслуживания", coerce=float, default=1.0,
+        choices=SERVICE_SPREADS,
+        description="Насколько клиенты отличаются друг от друга. Чем "
+                    "меньше разброс, тем короче очередь при тех же окнах")
     wait_limit = FloatField(
         "Норматив ожидания, мин", default=10.0,
         description="95 % клиентов в каждый час должны ждать не дольше",
