@@ -362,11 +362,63 @@ class AppTest(unittest.TestCase):
         page = self.client.get(f"/scenarios/{new_id}").get_data(as_text=True)
         self.assertNotIn("Что изменил подбор", page)
 
+    def test_planned_schedule_not_replanned(self):
+        # Подбор не зависит от текущих окон: для неизменённого
+        # подобранного расписания он дал бы точную копию.
+        source_id = self.create(windows="1, 1, 1")
+        response = self.client.post(f"/scenarios/{source_id}/optimize")
+        plan_id = int(response.headers["Location"].rsplit("/", 1)[-1])
+        page = self.client.get(f"/scenarios/{plan_id}").get_data(as_text=True)
+        self.assertNotIn(f"/scenarios/{plan_id}/optimize", page)
+        with self.app.app_context():
+            count = db.session.query(Scenario).count()
+        again = self.client.post(f"/scenarios/{plan_id}/optimize",
+                                 follow_redirects=True)
+        self.assertIn("уже подобрано", again.get_data(as_text=True))
+        live = self.client.post(f"/scenarios/{plan_id}/optimize",
+                                headers={"Accept": "text/event-stream"})
+        self.assertEqual(live.status_code, 409)
+        self.assertIn("уже подобрано", live.get_data(as_text=True))
+        with self.app.app_context():
+            self.assertEqual(db.session.query(Scenario).count(), count)
+
+    def test_replan_after_edit_keeps_single_suffix(self):
+        source_id = self.create(windows="1, 1, 1")
+        response = self.client.post(f"/scenarios/{source_id}/optimize")
+        plan_id = int(response.headers["Location"].rsplit("/", 1)[-1])
+        with self.app.app_context():
+            name = db.session.get(Scenario, plan_id).name
+        self.assertTrue(name.endswith(app_module.PLAN_SUFFIX))
+        # После правки подобранное расписание -- обычный сценарий,
+        # подбор для него снова доступен.
+        self.client.post(f"/scenarios/{plan_id}/edit",
+                         data={**VALID, "name": name, "windows": "2, 2, 2"})
+        response = self.client.post(f"/scenarios/{plan_id}/optimize")
+        again_id = int(response.headers["Location"].rsplit("/", 1)[-1])
+        self.assertNotEqual(again_id, plan_id)
+        with self.app.app_context():
+            self.assertEqual(db.session.get(Scenario, again_id).name, name)
+
     def test_compare(self):
         first, second = self.create(), self.create(windows="3, 3, 3")
         page = self.client.get(f"/compare?ids={first}&ids={second}")
         self.assertEqual(page.status_code, 200)
         self.assertIn(b"data:image/svg+xml;base64,", page.data)
+        text = page.get_data(as_text=True)
+        self.assertIn('class="ci"', text)
+        self.assertIn("общих случайных чисел", text)
+
+    def test_chart_labels_shortened(self):
+        from charts import short_label
+        self.assertEqual(short_label("МФЦ"), "МФЦ")
+        two = short_label("Демо: МФЦ с обеденным спадом "
+                          "(подобранное расписание)")
+        self.assertEqual(two.count("\n"), 1)
+        self.assertNotIn("…", two)
+        long = short_label("слово " * 30)
+        self.assertEqual(long.count("\n"), 1)
+        self.assertTrue(long.endswith("…"))
+        self.assertLessEqual(max(len(x) for x in long.split("\n")), 30)
 
     def test_demo(self):
         response = self.client.post("/demo")
