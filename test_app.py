@@ -286,6 +286,34 @@ class AppTest(unittest.TestCase):
         self.assertEqual(
             self.client.get("/scenarios/new?copy=999").status_code, 404)
 
+    def test_service_spread_saved_and_used(self):
+        exp_id = self.create(arrivals="40, 40, 40", windows="3, 3, 3")
+        const_id = self.create(arrivals="40, 40, 40", windows="3, 3, 3",
+                               service_cv="0")
+        with self.app.app_context():
+            exp = db.session.get(Scenario, exp_id)
+            const = db.session.get(Scenario, const_id)
+            self.assertEqual(exp.service_cv, 1.0)  # по умолчанию
+            self.assertEqual(const.service_cv, 0.0)
+            # Те же окна, постоянное обслуживание -- очередь короче
+            self.assertLess(const.latest.mean_wait, exp.latest.mean_wait)
+        text = self.client.get(f"/scenarios/{const_id}").get_data(
+            as_text=True)
+        self.assertIn("ровно 4,0 мин", text)
+        self.assertIn("Поллачека", text)
+        self.assertNotIn("экспоненциальное распределение, в среднем", text)
+        # Копия переносит разброс
+        form = self.client.get(f"/scenarios/new?copy={const_id}").get_data(
+            as_text=True)
+        self.assertRegex(form, r'<option selected value="0.0">|'
+                               r'<option value="0.0" selected>')
+
+    def test_bad_service_spread_rejected(self):
+        page = self.client.post("/scenarios/new",
+                                data={**VALID, "service_cv": "0.3"})
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("field--error", page.get_data(as_text=True))
+
     def test_overload_explained(self):
         # 60 чел/ч по 4 мин на 2 окна: окна принимают 30 чел/ч -- очередь
         # растёт, и страница должна сказать почему
@@ -772,7 +800,7 @@ class UpgradeSchemaTest(unittest.TestCase):
         columns = self.columns()
         self.assertNotIn("seed", columns)
         self.assertTrue({"max_windows", "shift_hours", "plan_source_json",
-                         "deleted_at"} <= columns)
+                         "deleted_at", "service_cv"} <= columns)
         # Старый сценарий открывается и пересчитывается с прежними
         # значениями: 30 окон в помещении и смена 1 ч.
         self.assertEqual(client.get("/scenarios/1").status_code, 200)
@@ -843,6 +871,13 @@ class StaleSourceTest(unittest.TestCase):
     def test_edited_source_rejected(self):
         check = self.check()
         self.scenario.arrivals = [20, 40, 60]
+        self.assertIn("изменили", check(self.scenario))
+
+    def test_changed_service_spread_rejected(self):
+        # Расписание подобрано для одного разброса обслуживания -- к
+        # другому оно не подходит
+        check = self.check()
+        self.scenario.service_cv = 0.0
         self.assertIn("изменили", check(self.scenario))
 
     def test_deleted_or_replaced_source_rejected(self):

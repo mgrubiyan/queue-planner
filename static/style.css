@@ -519,7 +519,7 @@ h3 { color: var(--ink); }
 .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; margin: 0; }
 .field--wide { grid-column: 1 / -1; }
 .field label { font-size: 14px; font-weight: 600; color: var(--ink); }
-.field input, .field textarea {
+.field input, .field textarea, .field select {
   width: 100%; min-height: 44px; padding: 10px 12px;
   border: 1px solid var(--line-strong); border-radius: 9px; background: #fff;
   font: inherit; color: var(--ink); font-variant-numeric: tabular-nums;
@@ -529,7 +529,7 @@ h3 { color: var(--ink); }
   transition: border-color 150ms ease, box-shadow 150ms ease;
 }
 .field textarea { resize: vertical; }
-.field input:focus, .field textarea:focus {
+.field input:focus, .field textarea:focus, .field select:focus {
   outline: none; border-color: var(--ok); box-shadow: 0 0 0 3px rgba(31, 95, 173, 0.18);
 }
 .hint { color: var(--muted); font-size: 13px; line-height: 1.4; }

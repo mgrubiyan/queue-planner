@@ -58,6 +58,7 @@ DEMO_SCENARIO = {
     "arrivals": [20, 35, 45, 30, 15, 40, 45, 25],
     "windows": [3] * 8,
     "mean_service": 4.0,
+    "service_cv": 1.0,
     "wait_limit": 10.0,
     "window_cost": 500.0,
     "max_windows": 6,
@@ -181,7 +182,8 @@ def calculate(scenario: Scenario) -> None:
     """Запускает моделирование и сохраняет результат вместо старого."""
     summary, details = run_scenario(
         scenario.arrivals, scenario.windows, scenario.mean_service,
-        scenario.days, scenario.window_cost, scenario.shift_hours)
+        scenario.days, scenario.window_cost, scenario.shift_hours,
+        scenario.service_cv)
     scenario.results.clear()  # старые результаты относятся к старым данным
     scenario.results.append(Run(**summary, details_json=json.dumps(details)))
 
@@ -193,6 +195,7 @@ def fill_from_form(scenario: Scenario, form: ScenarioForm) -> None:
     scenario.arrivals = parse_int_list(form.arrivals.data)
     scenario.windows = parse_int_list(form.windows.data)
     scenario.mean_service = form.mean_service.data
+    scenario.service_cv = form.service_cv.data
     scenario.days = current_app.config["SIM_DAYS"]
     scenario.wait_limit = form.wait_limit.data
     scenario.window_cost = form.window_cost.data
@@ -212,6 +215,7 @@ def form_data(scenario: Scenario) -> dict:
         "arrivals": ", ".join(map(str, scenario.arrivals)),
         "windows": ", ".join(map(str, scenario.windows)),
         "mean_service": scenario.mean_service,
+        "service_cv": scenario.service_cv,
         "wait_limit": scenario.wait_limit,
         "window_cost": scenario.window_cost,
         "max_windows": scenario.max_windows,
@@ -507,6 +511,7 @@ def planner_args(source: Scenario) -> dict:
     # под случайности одной выборки.
     return {"arrivals_per_hour": source.arrivals,
             "mean_service": source.mean_service,
+            "service_cv": source.service_cv,
             "limit": source.wait_limit,
             "days": planning_days(source),
             "max_windows": source.max_windows,

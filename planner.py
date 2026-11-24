@@ -9,6 +9,8 @@
   1. Старт по формуле Эрланга: для каждого часа отдельно берётся
      наименьшее число окон, при котором аналитический 95-й процентиль
      ожидания укладывается в норматив. Эти окна закрываются сменами.
+     Формула точна для экспоненциального времени обслуживания; при
+     меньшем разбросе она даёт окна с запасом, и лишнее снимает шаг 3.
   2. Жадное добавление: имитация показывает реальные ожидания с учётом
      очереди, переходящей из часа в час. Пока есть нарушения, добавляем
      смену, которая захватывает час с наибольшим 95-м процентилем.
@@ -63,7 +65,7 @@ def initial_schedule(arrivals_per_hour, mean_service, limit,
 
 def plan_schedule(arrivals_per_hour, mean_service, limit, days,
                   max_windows=MAX_WINDOWS, shift_hours=1, min_windows=1,
-                  check=True, on_progress=None) -> Plan:
+                  check=True, on_progress=None, service_cv=1.0) -> Plan:
     """on_progress(state) -- необязательная функция, которой подбор
     сообщает о ходе работы (для живого индикатора на странице): номер
     шага, текущее расписание, его процентили и число расчётов. Если она
@@ -83,7 +85,7 @@ def plan_schedule(arrivals_per_hour, mean_service, limit, days,
         key = (sample, tuple(windows))
         if key not in cache:
             exp = run_days(arrivals_per_hour, list(windows), mean_service,
-                           days, sample)
+                           days, sample, service_cv)
             cache[key] = hourly_stats(exp)["p95_wait"].tolist()
         return cache[key]
 
