@@ -83,5 +83,33 @@ class SimulationTest(unittest.TestCase):
                          sorted(t for t, _ in b.customers))
 
 
+
+class ServiceSpreadTest(unittest.TestCase):
+    """Разброс времени обслуживания (коэффициент вариации cv)."""
+
+    def test_pollaczek_khinchine(self):
+        # Одно окно, постоянный поток: формула Поллачека -- Хинчина
+        # Wq = rho * s * (1 + cv^2) / (2 * (1 - rho)) точна для любого
+        # распределения обслуживания. rho = 0,5: 2,0 / 2,5 / 4,0 мин.
+        s, lam = 4.0, 0.125
+        rho = lam * s
+        for cv in (0.0, 0.5, 1.0):
+            exact = rho * s * (1 + cv ** 2) / (2 * (1 - rho))
+            rng = Random(7)
+            means = [summarize(simulate([lam] * 14, [1] * 14, s, rng, cv),
+                               warmup=60)["mean_wait"]
+                     for _ in range(150)]
+            # Дни независимы: интервал по разбросу между днями
+            half = 2.0 * statistics.stdev(means) / len(means) ** 0.5
+            self.assertAlmostEqual(statistics.fmean(means), exact,
+                                   delta=half, msg=f"cv={cv}")
+
+    def test_exponential_unchanged(self):
+        # cv = 1 -- те же случайные числа, что и до появления параметра
+        a = simulate([0.5] * 3, [3] * 3, 4.0, Random(11))
+        b = simulate([0.5] * 3, [3] * 3, 4.0, Random(11), 1.0)
+        self.assertEqual(a.customers, b.customers)
+
+
 if __name__ == "__main__":
     unittest.main()
