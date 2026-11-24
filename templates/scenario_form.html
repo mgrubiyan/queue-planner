@@ -49,7 +49,8 @@
       {{ render_field(form.windows, wide=true) }}
     </div>
     <div class="hours" data-hours data-max-hours="{{ max_hours }}"
-         data-max-arrivals="{{ max_arrivals }}" hidden>
+         data-max-arrivals="{{ max_arrivals }}"
+         data-max-windows="{{ max_windows }}" hidden>
       <div class="hours__errors" data-role="errors" role="alert"></div>
       <div class="hours__tools">
         <button class="btn btn--small" type="button" data-role="erlang">Окна по формуле Эрланга</button>

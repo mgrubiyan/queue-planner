@@ -31,6 +31,7 @@
 
   const MAX_HOURS = Number(box.dataset.maxHours) || 14;
   const MAX_ARRIVALS = Number(box.dataset.maxArrivals) || 200;
+  const MAX_WINDOWS = Number(box.dataset.maxWindows) || 30;
   // Клетки мест в зале -- как в таблице «По часам» на странице сценария:
   // в большом зале их слишком много
   const MAX_SLOTS = 8;
@@ -64,7 +65,8 @@
 
   function room() {
     const v = number(roomField);
-    return Number.isInteger(v) && v >= 1 ? v : null;
+    // Больше MAX_WINDOWS сервер не примет -- и окон в таблице не больше
+    return Number.isInteger(v) && v >= 1 ? Math.min(v, MAX_WINDOWS) : null;
   }
 
   function service() {

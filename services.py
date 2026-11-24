@@ -63,8 +63,16 @@ def hourly_stats(exp: Experiment) -> pd.DataFrame:
     return table.reindex(range(exp.hours), fill_value=0.0)
 
 
+# Сколько минут после закрытия хранится профиль очереди. При перегрузке
+# очередь расходится десятки часов, и полный профиль занимал бы мегабайты
+# на сценарий; график всё равно показывает только 2 ч после закрытия.
+# Одна лишняя минута -- признак, что очередь к этому времени не разошлась.
+QUEUE_TAIL = 120
+
+
 def queue_profile(exp: Experiment) -> np.ndarray:
-    """Средняя длина очереди на каждой минуте от открытия.
+    """Средняя длина очереди на каждой минуте от открытия (не дальше
+    QUEUE_TAIL + 1 мин после закрытия).
 
     Клиент стоит в очереди с момента прихода до начала обслуживания.
     Вместо перебора минут используется разностный массив: +1 в минуту
@@ -72,11 +80,14 @@ def queue_profile(exp: Experiment) -> np.ndarray:
     """
     waiting = exp.waits[exp.waits["wait"] > 0]
     length = int(np.ceil(exp.hours * 60 + max(exp.overtimes, default=0)))
+    length = min(length, exp.hours * 60 + QUEUE_TAIL + 1)
     diff = np.zeros(length + 2)
     start = np.ceil(waiting["arrival"].to_numpy()).astype(int)
     end = np.ceil((waiting["arrival"] + waiting["wait"]).to_numpy())
-    np.add.at(diff, start, 1)
-    np.add.at(diff, end.astype(int), -1)
+    # Ушедшие за обрезанный конец -- в последнюю ячейку, которая
+    # отбрасывается ниже
+    np.add.at(diff, np.minimum(start, length + 1), 1)
+    np.add.at(diff, np.minimum(end.astype(int), length + 1), -1)
     return np.cumsum(diff)[:length + 1] / exp.days
 
 
@@ -174,13 +185,16 @@ def confidence(exp: Experiment) -> dict:
     # числу групп, ни один день не теряется.
     frame = exp.waits.assign(group=exp.waits["day"].astype(int) % groups)
     waits = frame.groupby("group")["wait"]
+    # Группа, где в этом часе никто не пришёл, не даёт значения (NaN):
+    # нулём она сузила бы интервал, хотя ничего не измеряла
     hourly = (frame.groupby(["group", "hour"])["wait"].quantile(0.95)
-              .unstack().reindex(columns=range(exp.hours)).fillna(0.0))
+              .unstack().reindex(columns=range(exp.hours)))
     return {
         "groups": groups,
         "days": exp.days,
         "mean_wait": half_width(waits.mean()),
         "p95_wait": half_width(waits.quantile(0.95)),
         "p_wait": half_width(waits.apply(lambda w: (w > 0).mean())),
-        "hourly_p95": [half_width(hourly[h]) for h in hourly.columns],
+        "hourly_p95": [half_width(hourly[h].dropna())
+                       for h in hourly.columns],
     }
