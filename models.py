@@ -204,6 +204,29 @@ class Run(db.Model):
         return self.worst_hourly_p95 <= self.scenario.wait_limit
 
     @property
+    def ci(self) -> dict:
+        """Погрешности оценок (services.confidence); у результатов,
+        посчитанных до их появления, -- пустой словарь."""
+        return self.details.get("ci") or {}
+
+    @property
+    def worst_hour_ci(self) -> float | None:
+        """Погрешность процентиля в худшем часе."""
+        hourly = self.details["hourly"]
+        errors = self.ci.get("hourly_p95")
+        if not hourly or not errors:
+            return None
+        worst = max(range(len(hourly)), key=lambda h: hourly[h]["p95_wait"])
+        return errors[worst]
+
+    def near_limit(self) -> bool:
+        """Худший час отличается от норматива меньше, чем на погрешность:
+        вывод о нормативе на границе точности моделирования."""
+        error = self.worst_hour_ci
+        return (error is not None and
+                abs(self.worst_hourly_p95 - self.scenario.wait_limit) < error)
+
+    @property
     def overtime_hours(self) -> float:
         """Сверхурочные часы сотрудников: после закрытия очередь
         дослуживают окна последнего часа."""

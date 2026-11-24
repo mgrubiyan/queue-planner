@@ -297,7 +297,8 @@ def detail(scenario_id: int):
     if run:
         details = run.details
         images["hourly"] = charts.hourly_chart(
-            details["hourly"], scenario.open_hour, scenario.wait_limit)
+            details["hourly"], scenario.open_hour, scenario.wait_limit,
+            run.ci.get("hourly_p95"))
         images["queue"] = charts.queue_chart(
             details["queue"], scenario.open_hour, scenario.hours)
         images["histogram"] = charts.histogram_chart(

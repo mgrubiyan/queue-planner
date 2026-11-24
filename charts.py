@@ -44,15 +44,30 @@ def _to_base64(fig: Figure) -> str:
     return base64.b64encode(buffer.getvalue()).decode("ascii")
 
 
-def hourly_chart(hourly: list, open_hour: int, limit: float) -> str:
-    """Среднее и 95-й процентиль ожидания по часам + линия норматива."""
+def hourly_chart(hourly: list, open_hour: int, limit: float,
+                 errors: list | None = None) -> str:
+    """Среднее и 95-й процентиль ожидания по часам + линия норматива.
+
+    errors -- погрешность процентиля по часам (services.confidence):
+    рисуется «усами» на столбцах процентиля.
+    """
     fig = Figure(figsize=(10, 3.8))
     ax = fig.subplots()
     x = range(len(hourly))
     ax.bar([i - 0.2 for i in x], [h["mean_wait"] for h in hourly], 0.4,
            color=MEAN_COLOR, label="среднее")
-    ax.bar([i + 0.2 for i in x], [h["p95_wait"] for h in hourly], 0.4,
-           color=P95_COLOR, label="95 % клиентов ждут не дольше")
+    p95 = [h["p95_wait"] for h in hourly]
+    yerr = None
+    if errors:
+        upper = [e or 0.0 for e in errors]
+        # Нижний «ус» не уходит ниже нуля: ожидание не бывает отрицательным.
+        yerr = [[min(e, v) for e, v in zip(upper, p95)], upper]
+    label = "95 % клиентов ждут не дольше"
+    if yerr:
+        label += " (± погрешность)"
+    ax.bar([i + 0.2 for i in x], p95, 0.4, color=P95_COLOR, label=label,
+           yerr=yerr, capsize=3,
+           error_kw={"ecolor": "#1d2733", "elinewidth": 1})
     ax.axhline(limit, color=LIMIT_COLOR, linestyle="--",
                label=f"норматив {limit:g} мин")
     ax.set_xticks(list(x), [f"{open_hour + h['hour']}:00" for h in hourly])

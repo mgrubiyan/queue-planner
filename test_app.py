@@ -67,6 +67,54 @@ class AppTest(unittest.TestCase):
         self.assertIn(b"data:image/svg+xml;base64,", page.data)
         self.assertIn("Норматив", page.get_data(as_text=True))
 
+    def test_error_margins_shown(self):
+        scenario_id = self.create()
+        text = self.client.get(f"/scenarios/{scenario_id}").get_data(
+            as_text=True)
+        self.assertIn('class="ci"', text)
+        self.assertIn("Как получены эти цифры", text)
+        self.assertIn("методом независимых повторений", text)
+
+    def test_old_result_without_errors_still_renders(self):
+        # Результаты, посчитанные до появления погрешностей, хранятся
+        # без ключа ci: страница открывается, «±» просто не показывается.
+        import json
+        scenario_id = self.create()
+        with self.app.app_context():
+            run = db.session.get(Scenario, scenario_id).latest
+            details = json.loads(run.details_json)
+            del details["ci"]
+            run.details_json = json.dumps(details)
+            db.session.commit()
+        page = self.client.get(f"/scenarios/{scenario_id}")
+        self.assertEqual(page.status_code, 200)
+        text = page.get_data(as_text=True)
+        self.assertNotIn('class="ci"', text)
+        self.assertNotIn("методом независимых повторений", text)
+
+    def test_error_margin_hidden_when_rounds_to_zero(self):
+        with self.app.test_request_context():
+            macros = self.app.jinja_env.get_template(
+                "_macros.html").module
+            self.assertIn("0,4", str(macros.error_margin(0.4)))
+            self.assertEqual(str(macros.error_margin(0.03)), "")
+            self.assertEqual(str(macros.error_margin(0.004, 100, 0)), "")
+            self.assertEqual(str(macros.error_margin(None)), "")
+
+    def test_near_limit(self):
+        # Худший час 10,4 мин при нормативе 10 и погрешности ±0,6 --
+        # «на границе»; при погрешности ±0,3 -- уже нет.
+        import json
+
+        from models import Run
+        hourly = [{"p95_wait": 3.0}, {"p95_wait": 10.4}]
+        scenario = Scenario(wait_limit=10.0)
+        for error, near in ((0.6, True), (0.3, False), (None, False)):
+            details = {"hourly": hourly,
+                       "ci": {"hourly_p95": [0.2, error]}}
+            run = Run(details_json=json.dumps(details), scenario=scenario)
+            self.assertEqual(run.near_limit(), near, error)
+
     def test_days_not_asked_and_fixed(self):
         # Число дней моделирования одно для всех сценариев: в форме его нет,
         # а лишнее поле в запросе ничего не меняет.

@@ -1,6 +1,6 @@
 """Верификация имитационной модели по формуле Эрланга C.
 
-Запуск: python validate.py   (около 15 секунд)
+Запуск: python validate.py   (около 25 секунд)
 
 Часть A. Установившийся режим: постоянный поток, длинный прогон, разогрев
          отброшен, 50 прогонов с разными seed -> среднее и 95 %
@@ -11,12 +11,16 @@
          с пустой очередью).
 Часть C. Суточный профиль с пиком: «Эрланг по часам» против симуляции.
          Очередь переходит из часа в час, формула этого не видит.
+Часть D. Калибровка погрешности, которую показывает сайт («±»): 100
+         независимых опытов по 200 дней; 95 % интервал должен накрывать
+         эталон (5000 дней) примерно в 95 % опытов.
 """
 import statistics
 from collections import defaultdict
 from random import Random
 
 from erlang import erlang_c
+from services import confidence, hourly_stats, run_days
 from sim import simulate, summarize
 
 MEAN_SERVICE = 4.0   # мин
@@ -82,7 +86,33 @@ def part_c(days=3000):
               f"{wq_theory:9.2f} {sim_wq:8.2f}")
 
 
+def part_d(experiments=100, days=200, reference_days=5000):
+    print("\nD. Погрешность на сайте: доля опытов, где 95 % интервал "
+          "накрывает эталон")
+    # Демо-сценарий сайта: пики утром и вечером, 3 окна весь день.
+    profile = [20, 35, 45, 30, 15, 40, 45, 25]
+    windows = [WINDOWS] * len(profile)
+    reference = run_days(profile, windows, MEAN_SERVICE, reference_days,
+                         sample=10_000)
+    ref_mean = reference.waits["wait"].mean()
+    ref_hourly = hourly_stats(reference)["p95_wait"].tolist()
+    mean_hits, hourly_hits = 0, [0] * len(profile)
+    for sample in range(100, 100 + experiments):
+        exp = run_days(profile, windows, MEAN_SERVICE, days, sample=sample)
+        ci = confidence(exp)
+        mean_error = abs(exp.waits["wait"].mean() - ref_mean)
+        mean_hits += mean_error <= ci["mean_wait"]
+        for hour, value in enumerate(hourly_stats(exp)["p95_wait"]):
+            error = ci["hourly_p95"][hour] or 0.0
+            hourly_hits[hour] += abs(value - ref_hourly[hour]) <= error
+    # При 100 опытах доля сама случайна: около 95 % +- 4 %.
+    print(f"   среднее ожидание: {mean_hits / experiments:.0%}")
+    print("   95-й процентиль по часам: "
+          + ", ".join(f"{hits / experiments:.0%}" for hits in hourly_hits))
+
+
 if __name__ == "__main__":
     part_a()
     part_b()
     part_c()
+    part_d()
