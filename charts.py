@@ -93,6 +93,7 @@ def queue_chart(queue: list, open_hour: int, hours: int) -> str:
                label="закрытие")
     ax.set_xlabel("время суток, ч")
     ax.set_ylabel("человек в очереди")
+    ax.set_ylim(bottom=0)  # при пустой очереди ось не уходит в минус
     ax.set_title("Средняя длина очереди")
     ax.grid(alpha=0.3)
     ax.legend(fontsize=8)
@@ -102,7 +103,9 @@ def queue_chart(queue: list, open_hour: int, hours: int) -> str:
 def histogram_chart(histogram: dict, share_waiting: float):
     """Распределение времени ожидания (только тех, кто ждал)."""
     edges, shares = histogram["edges"], histogram["shares"]
-    if not edges:
+    # Никто не ждал (или доли округлились до нуля) -- рисовать нечего,
+    # «0 %» уже видно в показателях
+    if not edges or not any(shares):
         return None
     fig = Figure(figsize=(10, 3.4))
     ax = fig.subplots()

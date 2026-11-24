@@ -44,7 +44,7 @@
   </fieldset>
   <div class="actions">
     {{ form.submit(class_="btn btn--primary") }}
-    <a class="btn" href="{{ url_for('main.scenario_list') }}">Отмена</a>
+    <a class="btn" href="{{ cancel_url or url_for('main.scenario_list') }}">Отмена</a>
   </div>
 </form>
 {% endblock %}

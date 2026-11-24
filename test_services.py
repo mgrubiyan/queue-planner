@@ -1,7 +1,7 @@
 """Тесты погрешности оценок (services.confidence)."""
 import unittest
 
-from services import confidence, run_days
+from services import confidence, half_width, run_days
 
 
 class ConfidenceTest(unittest.TestCase):
@@ -28,6 +28,14 @@ class ConfidenceTest(unittest.TestCase):
         self.assertEqual(ci["groups"], 10)
         self.assertEqual(ci["days"], 21)
         self.assertEqual(confidence(run_days([30], [2], 4.0, 1)), {})
+
+    def test_too_few_groups_have_no_interval(self):
+        # Ни одного или один клиент на все дни: групп с данными меньше
+        # двух, разброс не оценить -- None, а не ошибка
+        self.assertIsNone(half_width([]))
+        self.assertIsNone(half_width([3.0]))
+        ci = confidence(run_days([0, 0], [1, 1], 4.0, 20))
+        self.assertIsNone(ci["mean_wait"])
 
 
 if __name__ == "__main__":
