@@ -222,6 +222,21 @@ class AppTest(unittest.TestCase):
         self.assertIn("между 0 и 23", text)
         self.assertNotIn("за полночь", text)
 
+    def test_shift_longer_than_day_explained(self):
+        # Смена 4 ч при дне 3 ч считается сменой на весь день -- так и
+        # должно быть написано, а не «4 ч»
+        scenario_id = self.create(shift_hours="4")
+        text = self.client.get(f"/scenarios/{scenario_id}").get_data(
+            as_text=True)
+        self.assertIn("задано 4&nbsp;ч, но рабочий день", text)
+        self.assertIn("смена длится весь день, 3&nbsp;ч", text)
+        # Смена короче дня -- просто длина
+        scenario_id = self.create(shift_hours="2")
+        text = self.client.get(f"/scenarios/{scenario_id}").get_data(
+            as_text=True)
+        self.assertNotIn("но рабочий день", text)
+        self.assertIn("<dd>2&nbsp;ч</dd>", text)
+
     def test_overload_explained(self):
         # 60 чел/ч по 4 мин на 2 окна: окна принимают 30 чел/ч -- очередь
         # растёт, и страница должна сказать почему

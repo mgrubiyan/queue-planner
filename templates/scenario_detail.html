@@ -127,9 +127,9 @@
 
   <div class="cards">
     <div class="card"><span class="card__value">{{ run.customers_per_day|num(0) }}</span>клиентов в день</div>
-    <div class="card"><span class="card__value">{{ run.mean_wait|num }} мин {{ error_margin(ci.mean_wait) }}</span>среднее ожидание</div>
-    <div class="card"><span class="card__value">{{ run.p95_wait|num }} мин {{ error_margin(ci.p95_wait) }}</span>95&nbsp;% ждут не дольше (за день)</div>
-    <div class="card"><span class="card__value">{{ (run.p_wait * 100)|num(0) }}&nbsp;% {{ error_margin(ci.p_wait, 100, 0) }}</span>клиентов стояли в очереди</div>
+    <div class="card"><span class="card__value"><span class="nowrap">{{ run.mean_wait|num }} мин</span> {{ error_margin(ci.mean_wait) }}</span>среднее ожидание</div>
+    <div class="card"><span class="card__value"><span class="nowrap">{{ run.p95_wait|num }} мин</span> {{ error_margin(ci.p95_wait) }}</span>95&nbsp;% ждут не дольше (за день)</div>
+    <div class="card"><span class="card__value"><span class="nowrap">{{ (run.p_wait * 100)|num(0) }}&nbsp;%</span> {{ error_margin(ci.p_wait, 100, 0) }}</span>клиентов стояли в очереди</div>
     {% if scenario.shift_length > 1 %}
       <div class="card"><span class="card__value">{{ scenario.staff_count }}</span>сотрудников выходят на смены</div>
     {% else %}
@@ -281,7 +281,13 @@
   <dt>Поток по часам, чел/ч</dt><dd>{{ scenario.arrivals|join(', ') }}</dd>
   <dt>Окна по часам</dt><dd>{{ scenario.windows|join(', ') }} (всего {{ scenario.window_hours }} окно-часов)</dd>
   <dt>Окон в помещении</dt><dd>{{ scenario.max_windows }}</dd>
-  <dt>Длина смены</dt><dd>{{ scenario.shift_hours }}&nbsp;ч{% if scenario.shift_hours == 1 %} (почасовой график){% endif %}</dd>
+  <dt>Длина смены</dt>
+  <dd>
+    {%- if scenario.shift_hours == 1 %}1&nbsp;ч (почасовой график)
+    {%- elif scenario.shift_length < scenario.shift_hours %}задано {{ scenario.shift_hours }}&nbsp;ч, но рабочий день
+      короче — смена длится весь день, {{ scenario.shift_length }}&nbsp;ч{% if scenario.shift_length == 1 %} (почасовой график){% endif %}
+    {%- else %}{{ scenario.shift_hours }}&nbsp;ч{% endif -%}
+  </dd>
   <dt>Среднее обслуживание</dt><dd>{{ scenario.mean_service|num }} мин</dd>
   <dt>Норматив</dt><dd>95&nbsp;% клиентов ждут не дольше {{ scenario.wait_limit|num }} мин в каждый час</dd>
   <dt>Оплата часа сотрудника</dt><dd>{{ scenario.window_cost|num(0) }}&nbsp;₽</dd>
