@@ -6,8 +6,10 @@
 <div class="page-head">
   <div>
     <h1>Сравнение сценариев</h1>
-    <p class="muted">Отметьте сценарии и нажмите «Сравнить» — не больше
-      {{ max_compare }} за раз.</p>
+    {% if scenarios %}
+      <p class="muted">Отметьте сценарии и нажмите «Сравнить» — не больше
+        {{ max_compare }} за раз.</p>
+    {% endif %}
   </div>
 </div>
 {% if scenarios %}
@@ -32,20 +34,20 @@
         <thead>
           <tr>
             <th>Сценарий</th>
-            <th class="num">Оплачено часов работы</th>
             <th class="num">Худший час: 95&nbsp;% ждут ≤, мин</th>
             <th class="num">Среднее ожидание, мин</th>
             <th class="num">Затраты, руб./день</th>
+            <th class="num">Оплачено часов работы</th>
           </tr>
         </thead>
         <tbody>
           {% for s in chosen %}
             <tr>
               <td><a href="{{ url_for('main.detail', scenario_id=s.id) }}">{{ s.name }}</a></td>
-              <td class="num">{{ s.latest.paid_hours|num }}</td>
               <td class="num nowrap {{ 'good' if s.latest.meets_limit() else 'bad' }}"><span class="pill">{{ s.latest.worst_hourly_p95|wait(s.wait_limit) }}</span> {{ error_margin(s.latest.worst_hour_ci) }}</td>
               <td class="num nowrap">{{ s.latest.mean_wait|num }} {{ error_margin(s.latest.ci.mean_wait) }}</td>
               <td class="num">{{ s.latest.cost_per_day|num(0) }}</td>
+              <td class="num">{{ s.latest.paid_hours|num }}</td>
             </tr>
           {% endfor %}
         </tbody>

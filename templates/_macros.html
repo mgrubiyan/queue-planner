@@ -87,12 +87,15 @@
     <table class="table">
       <thead>
         <tr>
+          {# Итог (худший час против норматива) -- сразу за названием:
+             на телефоне таблица прокручивается вбок, и главное должно
+             быть видно без прокрутки #}
           <th>Название</th>
-          <th>Часы работы</th>
-          <th class="num">Оплачено часов работы</th>
           <th class="num">Худший час: 95&nbsp;% ждут ≤, мин</th>
           <th class="num">Норматив, мин</th>
           <th class="num">Затраты, руб./день</th>
+          <th class="num">Оплачено часов работы</th>
+          <th>Часы работы</th>
         </tr>
       </thead>
       <tbody>
@@ -100,8 +103,6 @@
           {% set run = s.latest %}
           <tr>
             <td><a href="{{ url_for('main.detail', scenario_id=s.id) }}">{{ s.name }}</a></td>
-            <td class="nowrap">{{ '%02d:00–%02d:00' % (s.open_hour, s.close_hour) }}</td>
-            <td class="num">{{ run.paid_hours|num if run else s.paid_hours }}</td>
             {% if run %}
               <td class="num {{ 'good' if run.meets_limit() else 'bad' }}"><span class="pill">{{ run.worst_hourly_p95|wait(s.wait_limit) }}</span></td>
             {% else %}
@@ -109,6 +110,8 @@
             {% endif %}
             <td class="num">{{ s.wait_limit|num }}</td>
             <td class="num">{{ run.cost_per_day|num(0) if run else '—' }}</td>
+            <td class="num">{{ run.paid_hours|num if run else s.paid_hours }}</td>
+            <td class="nowrap">{{ '%02d:00–%02d:00' % (s.open_hour, s.close_hour) }}</td>
           </tr>
         {% endfor %}
       </tbody>
