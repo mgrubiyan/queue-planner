@@ -73,7 +73,9 @@ class Scenario(db.Model):
     arrivals_json = db.Column(db.Text, nullable=False)  # клиентов в час
     windows_json = db.Column(db.Text, nullable=False)   # открытых окон
     mean_service = db.Column(db.Float, nullable=False)  # мин
-    days = db.Column(db.Integer, nullable=False)        # число прогонов
+    # Сколько дней имитировать: SIM_DAYS из настроек приложения, меньше --
+    # только у подобранного расписания большого сценария (planning_days).
+    days = db.Column(db.Integer, nullable=False)
     wait_limit = db.Column(db.Float, nullable=False)    # мин, для 95 %
     # Оплата часа работы сотрудника, руб. (имя столбца осталось с тех пор,
     # когда считалась стоимость окно-часа; при смене 1 ч это одно и то же).

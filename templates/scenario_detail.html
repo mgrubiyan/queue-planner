@@ -32,8 +32,9 @@
 {% endif %}
 {% if plan and plan.days and plan.days < plan.source_days %}
   <div class="flash flash--warning">
-    Сценарий большой, поэтому подбор выполнен по {{ plan.days }} прогонам
-    вместо {{ plan.source_days }}.
+    Сценарий большой, поэтому для скорости при подборе и расчёте этого
+    расписания число дней моделирования сокращено до {{ plan.days }}
+    (обычно {{ plan.source_days }}): точность оценок немного ниже.
   </div>
 {% endif %}
 
@@ -185,7 +186,6 @@
   <dt>Окон в помещении</dt><dd>{{ scenario.max_windows }}</dd>
   <dt>Длина смены</dt><dd>{{ scenario.shift_hours }}&nbsp;ч{% if scenario.shift_hours == 1 %} (почасовой график){% endif %}</dd>
   <dt>Среднее обслуживание</dt><dd>{{ scenario.mean_service|num }} мин</dd>
-  <dt>Прогонов (дней)</dt><dd>{{ scenario.days }}</dd>
   <dt>Норматив</dt><dd>95&nbsp;% клиентов ждут не дольше {{ scenario.wait_limit|num }} мин в каждый час</dd>
   <dt>Оплата часа сотрудника</dt><dd>{{ scenario.window_cost|num(0) }}&nbsp;₽</dd>
   <dt>Создан</dt><dd>{{ scenario.created_at.strftime('%d.%m.%Y %H:%M') }}</dd>
