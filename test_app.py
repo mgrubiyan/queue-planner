@@ -380,6 +380,54 @@ class AppTest(unittest.TestCase):
         missing = self.client.get(f"/scenarios/{scenario_id}")
         self.assertEqual(missing.status_code, 404)
 
+    def test_delete_can_be_undone(self):
+        scenario_id = self.create(name="Утро")
+        page = self.client.post(f"/scenarios/{scenario_id}/delete",
+                                follow_redirects=True)
+        text = page.get_data(as_text=True)
+        self.assertIn("Сценарий «Утро» удалён", text)
+        self.assertIn(f'action="/scenarios/{scenario_id}/restore"', text)
+        # Удалённый нигде не виден
+        self.assertNotIn(f'href="/scenarios/{scenario_id}"', text)
+        for url in (f"/scenarios/{scenario_id}",
+                    f"/scenarios/{scenario_id}/edit",
+                    f"/scenarios/{scenario_id}/export.csv",
+                    f"/scenarios/new?copy={scenario_id}"):
+            self.assertEqual(self.client.get(url).status_code, 404, url)
+        compare = self.client.get(f"/compare?ids={scenario_id}")
+        self.assertNotIn("Утро", compare.get_data(as_text=True))
+        # «Вернуть» -- снова на месте, с результатами
+        response = self.client.post(f"/scenarios/{scenario_id}/restore")
+        self.assertEqual(response.headers["Location"],
+                         f"/scenarios/{scenario_id}")
+        page = self.client.get(f"/scenarios/{scenario_id}")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("Норматив", page.get_data(as_text=True))
+
+    def test_undo_expires_and_old_deleted_are_purged(self):
+        from datetime import datetime, timedelta
+        old_id = self.create()
+        self.client.post(f"/scenarios/{old_id}/delete")
+        with self.app.app_context():
+            old = db.session.get(Scenario, old_id)
+            old.deleted_at = datetime.now() - timedelta(minutes=11)
+            db.session.commit()
+        page = self.client.post(f"/scenarios/{old_id}/restore",
+                                follow_redirects=True)
+        self.assertIn("вернуть его нельзя", page.get_data(as_text=True))
+        # Следующее создание вычищает его из базы
+        self.create()
+        with self.app.app_context():
+            self.assertIsNone(db.session.get(Scenario, old_id))
+
+    def test_restore_of_live_or_missing_scenario(self):
+        scenario_id = self.create()
+        response = self.client.post(f"/scenarios/{scenario_id}/restore")
+        self.assertEqual(response.headers["Location"],
+                         f"/scenarios/{scenario_id}")
+        self.assertEqual(
+            self.client.post("/scenarios/999/restore").status_code, 404)
+
     def test_optimize_creates_scenario_meeting_limit(self):
         source_id = self.create(windows="1, 1, 1")
         response = self.client.post(f"/scenarios/{source_id}/optimize")
@@ -641,6 +689,25 @@ class CsrfFlowTest(unittest.TestCase):
             self.assertIn("Демо: МФЦ с обеденным спадом", page, url)
             self.assertIn('class="num bad"', page, url)  # норматив нарушен
 
+    def test_undo_button_carries_valid_token(self):
+        home = self.client.get("/").get_data(as_text=True)
+        token = re.search(r'name="csrf_token" type="hidden" value="([^"]+)"',
+                          home).group(1)
+        self.client.post("/demo", data={"csrf_token": token})
+        page = self.client.post("/scenarios/1/delete",
+                                data={"csrf_token": token},
+                                follow_redirects=True).get_data(as_text=True)
+        undo = re.search(r'action="/scenarios/1/restore">\s*<input '
+                         r'type="hidden" name="csrf_token" value="([^"]+)"',
+                         page)
+        self.assertIsNotNone(undo)
+        self.assertEqual(self.client.post("/scenarios/1/restore").status_code,
+                         400)
+        response = self.client.post("/scenarios/1/restore",
+                                    data={"csrf_token": undo.group(1)})
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(self.client.get("/scenarios/1").status_code, 200)
+
     def test_stale_form_explained(self):
         # Токен устарел: форма показывается снова и объясняет почему.
         page = self.client.post("/scenarios/new",
@@ -704,8 +771,8 @@ class UpgradeSchemaTest(unittest.TestCase):
         client = self.make_app().test_client()
         columns = self.columns()
         self.assertNotIn("seed", columns)
-        self.assertTrue({"max_windows", "shift_hours",
-                         "plan_source_json"} <= columns)
+        self.assertTrue({"max_windows", "shift_hours", "plan_source_json",
+                         "deleted_at"} <= columns)
         # Старый сценарий открывается и пересчитывается с прежними
         # значениями: 30 окон в помещении и смена 1 ч.
         self.assertEqual(client.get("/scenarios/1").status_code, 200)
@@ -859,6 +926,19 @@ class LimitsTest(unittest.TestCase):
         self.assertEqual(page.status_code, 200)
         self.assertIn("предел числа сценариев", text)
         self.assertIn('value="Мой пункт"', text)
+
+    def test_deleted_do_not_count_but_restore_checks_cap(self):
+        app = self.make_app(MAX_SCENARIOS=1, RATELIMIT_ENABLED=False)
+        client = app.test_client()
+        client.post("/demo")
+        # Удалённый место не занимает: новый создаётся
+        client.post("/scenarios/1/delete")
+        response = client.post("/scenarios/new", data=VALID)
+        self.assertEqual(response.status_code, 302)
+        # А вернуть удалённый уже некуда
+        page = client.post("/scenarios/1/restore", follow_redirects=True)
+        self.assertIn("предел числа сценариев", page.get_data(as_text=True))
+        self.assertEqual(client.get("/scenarios/1").status_code, 404)
 
     def test_stream_respects_scenario_cap(self):
         app = self.make_app(MAX_SCENARIOS=1, RATELIMIT_ENABLED=False)

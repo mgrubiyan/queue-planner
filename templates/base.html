@@ -46,7 +46,18 @@
     <main class="content">
       {% with messages = get_flashed_messages(with_categories=true) %}
         {% for category, message in messages %}
-          <div class="flash flash--{{ category }}">{{ message }}</div>
+          {% if category.startswith('undo:') %}
+            {# Сообщение об удалении с кнопкой «Вернуть» (app.restore) #}
+            <div class="flash flash--success flash--undo">
+              <span>{{ message }}</span>
+              <form method="post" action="{{ url_for('main.restore', scenario_id=category[5:]|int) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button class="btn btn--small" type="submit">Вернуть</button>
+              </form>
+            </div>
+          {% else %}
+            <div class="flash flash--{{ category }}">{{ message }}</div>
+          {% endif %}
         {% endfor %}
       {% endwith %}
       {% block content %}{% endblock %}
