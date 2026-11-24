@@ -15,13 +15,14 @@ import textwrap
 from matplotlib.figure import Figure
 from matplotlib.ticker import FuncFormatter, MaxNLocator
 
-MEAN_COLOR = "#8fb3d9"
-P95_COLOR = "#1f5f99"
-LIMIT_COLOR = "#c0392b"
-# Цвета текста и рамок -- те же, что в static/style.css.
-TEXT_COLOR = "#1d2733"
-MUTED_COLOR = "#5f6b7a"
-BORDER_COLOR = "#c5ccd5"
+# Цвета -- те же, что в static/style.css: синий (--ok) -- процентиль,
+# его светлый тон -- среднее, оранжевый (--bad-fill) -- норматив.
+MEAN_COLOR = "#b9cbea"
+P95_COLOR = "#1f5fad"
+LIMIT_COLOR = "#d9590b"
+TEXT_COLOR = "#1a2333"
+MUTED_COLOR = "#556070"
+BORDER_COLOR = "#c5ccd6"
 
 
 def _style(ax) -> None:

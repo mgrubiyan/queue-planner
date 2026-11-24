@@ -76,6 +76,7 @@ Caddy с HTTPS. Пошаговая инструкция: [deploy/README.md](depl
 | `static/style.css` | стили |
 | `static/planner.js` | окно хода подбора расписания |
 | `static/busy.js` | индикатор ожидания на кнопках форм |
+| `static/fonts/` | шрифт Golos Text (SIL Open Font License, текст лицензии рядом) |
 | `validate.py` | верификация модели |
 | `test_*.py` | модульные тесты |
 | `instance/` | файл базы данных (создаётся автоматически) |
