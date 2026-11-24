@@ -110,6 +110,7 @@ def create_app(test_config=None) -> Flask:
     app.register_blueprint(bp)
     app.add_template_filter(format_number, "num")
     app.add_template_filter(format_wait, "wait")
+    app.add_template_filter(charts.duration, "duration")
     for code, message in ERROR_MESSAGES.items():
         app.register_error_handler(code, error_page(code, message))
     return app
@@ -327,7 +328,8 @@ def detail(scenario_id: int):
             details["hourly"], scenario.open_hour, scenario.wait_limit,
             run.ci.get("hourly_p95"))
         images["queue"] = charts.queue_chart(
-            details["queue"], scenario.open_hour, scenario.hours)
+            details["queue"], scenario.open_hour, scenario.hours,
+            run.overtime)
         images["histogram"] = charts.histogram_chart(
             details["histogram"], run.p_wait)
     return render_template("scenario_detail.html", scenario=scenario,

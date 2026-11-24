@@ -82,10 +82,36 @@ def hourly_chart(hourly: list, open_hour: int, limit: float,
     return _to_base64(fig)
 
 
-def queue_chart(queue: list, open_hour: int, hours: int) -> str:
-    """Средняя длина очереди в течение дня."""
+# Сколько времени после закрытия показывает график очереди, мин. При
+# перегрузке очередь дослуживается десятки часов, и на полной оси сам
+# рабочий день сжимается в узкую полосу.
+QUEUE_TAIL = 120
+
+
+def duration(minutes: float) -> str:
+    """95.0 -> '95 мин', 5880.0 -> '98,0 ч' (как в строке «Сверхурочно»)."""
+    if minutes >= QUEUE_TAIL:
+        return f"{minutes / 60:.1f} ч".replace(".", ",")
+    return f"{minutes:.0f} мин"
+
+
+def crop_tail(queue: list, hours: int) -> tuple[list, bool]:
+    """Очередь по минутам до QUEUE_TAIL после закрытия и признак, что
+    дальше она ещё не разошлась."""
+    end = hours * 60 + QUEUE_TAIL + 1
+    return queue[:end], len(queue) > end
+
+
+def queue_chart(queue: list, open_hour: int, hours: int,
+                overtime: float = 0.0) -> str:
+    """Средняя длина очереди в течение дня.
+
+    overtime -- среднее время после закрытия, пока расходится очередь,
+    мин. Если очередь не успевает разойтись за QUEUE_TAIL, хвост
+    обрезается, а на графике написано, сколько он длится."""
     fig = Figure(figsize=(10, 3.4))
     ax = fig.subplots()
+    queue, cut = crop_tail(queue, hours)
     times = [open_hour + minute / 60 for minute in range(len(queue))]
     ax.plot(times, queue, color=P95_COLOR, linewidth=1.2)
     ax.fill_between(times, queue, color=P95_COLOR, alpha=0.15)
@@ -97,6 +123,12 @@ def queue_chart(queue: list, open_hour: int, hours: int) -> str:
     ax.set_title("Средняя длина очереди")
     ax.grid(alpha=0.3)
     ax.legend(fontsize=8)
+    if cut:
+        ax.set_xlim(right=times[-1])
+        ax.annotate(f"очередь расходится в среднем\nещё {duration(overtime)} "
+                    "после закрытия →", xy=(0.99, 0.95),
+                    xycoords="axes fraction", ha="right", va="top",
+                    fontsize=9, color=TEXT_COLOR)
     return _to_base64(fig)
 
 

@@ -313,6 +313,22 @@ class AppTest(unittest.TestCase):
         self.assertIsNone(charts.histogram_chart(
             {"edges": [0.0, 0.1], "shares": [0.0]}, 0.0))
 
+    def test_queue_tail_cropped(self):
+        # Перегрузка: очередь дослуживается 100 ч. График показывает
+        # 2 ч после закрытия, а длительность хвоста -- подписью
+        import charts
+        queue, cut = charts.crop_tail([1.0] * (3 * 60 + 6000), 3)
+        self.assertTrue(cut)
+        self.assertEqual(len(queue), 3 * 60 + 120 + 1)
+        queue, cut = charts.crop_tail([1.0] * (3 * 60 + 30), 3)
+        self.assertFalse(cut)
+        self.assertEqual(len(queue), 3 * 60 + 30)
+        # С обрезкой и подписью график строится
+        self.assertTrue(charts.queue_chart([1.0] * (3 * 60 + 6000), 9, 3,
+                                           overtime=6000.0))
+        self.assertEqual(charts.duration(6000.0), "100,0 ч")
+        self.assertEqual(charts.duration(45.2), "45 мин")
+
     def test_number_range_validated(self):
         page = self.client.post("/scenarios/new",
                                 data={**VALID, "mean_service": "0"})
