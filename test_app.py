@@ -282,6 +282,23 @@ class AppTest(unittest.TestCase):
         self.assertEqual(len(name.group(1)), 100)
         self.assertTrue(name.group(1).endswith(" (копия)"))
 
+    def test_copy_form_error_stays_a_copy(self):
+        source_id = self.create(name="Исходный")
+        page = self.client.post(f"/scenarios/new?copy={source_id}",
+                                data={**VALID, "wait_limit": ""})
+        text = page.get_data(as_text=True)
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("Копия: Исходный", text)
+        self.assertIn(f'href="/scenarios/{source_id}"', text)
+
+    def test_copy_of_planned_drops_auto_description(self):
+        source_id = self.create(windows="1, 1, 1")
+        plan = self.client.post(f"/scenarios/{source_id}/optimize")
+        plan_id = int(plan.headers["Location"].rsplit("/", 1)[-1])
+        page = self.client.get(f"/scenarios/new?copy={plan_id}")
+        self.assertNotIn("Подобрано автоматически",
+                         page.get_data(as_text=True))
+
     def test_copy_of_missing_scenario_is_404(self):
         self.assertEqual(
             self.client.get("/scenarios/new?copy=999").status_code, 404)
@@ -346,6 +363,29 @@ class AppTest(unittest.TestCase):
         import charts
         self.assertIsNone(charts.histogram_chart(
             {"edges": [0.0, 0.1], "shares": [0.0]}, 0.0))
+
+    def test_stored_queue_is_cropped(self):
+        # Перегрузка: очередь расходится много часов, а хранится только
+        # QUEUE_TAIL мин после закрытия и одна минута -- признак обрезки
+        import charts
+        from services import QUEUE_TAIL
+        scenario_id = self.create(arrivals="60, 60, 60", windows="1, 1, 1")
+        with self.app.app_context():
+            run = db.session.get(Scenario, scenario_id).latest
+            queue = run.details["queue"]
+            self.assertGreater(run.overtime, QUEUE_TAIL)
+        self.assertEqual(len(queue), 3 * 60 + QUEUE_TAIL + 2)
+        self.assertTrue(charts.crop_tail(queue, 3)[1])
+        # Обрезанный профиль -- точное начало полного
+        from unittest import mock
+
+        import services
+        exp = services.run_days([60, 60, 60], [1, 1, 1], 4.0, 20)
+        cropped = services.queue_profile(exp)
+        with mock.patch("services.QUEUE_TAIL", 10**6):
+            full = services.queue_profile(exp)
+        self.assertGreater(len(full), len(cropped))
+        self.assertEqual(cropped.tolist(), full[:len(cropped)].tolist())
 
     def test_queue_tail_cropped(self):
         # Перегрузка: очередь дослуживается 100 ч. График показывает
@@ -443,18 +483,66 @@ class AppTest(unittest.TestCase):
         page = self.client.post(f"/scenarios/{old_id}/restore",
                                 follow_redirects=True)
         self.assertIn("вернуть его нельзя", page.get_data(as_text=True))
-        # Следующее создание вычищает его из базы
-        self.create()
+        # Список сценариев (сюда вёл редирект) вычищает его из базы.
+        # Проверяем по числу удалённых строк: SQLite может отдать его
+        # номер новому сценарию.
         with self.app.app_context():
-            self.assertIsNone(db.session.get(Scenario, old_id))
+            self.assertEqual(self.deleted_rows(), 0)
+
+    def deleted_rows(self):
+        return db.session.scalar(db.select(db.func.count(Scenario.id))
+                                 .where(Scenario.deleted_at.is_not(None)))
+
+    def test_deleted_rows_are_capped(self):
+        # Удалять можно быстрее, чем истекает окно отмены: в базе остаются
+        # только KEEP_DELETED последних удалённых
+        from unittest import mock
+        ids = [self.create() for _ in range(4)]
+        with mock.patch("app.KEEP_DELETED", 2):
+            for scenario_id in ids:
+                self.client.post(f"/scenarios/{scenario_id}/delete")
+            self.client.get("/scenarios")
+        with self.app.app_context():
+            self.assertEqual(self.deleted_rows(), 2)
+        # Вернуть можно последний удалённый, но не вытесненный
+        self.client.post(f"/scenarios/{ids[-1]}/restore")
+        self.assertEqual(self.client.get(f"/scenarios/{ids[-1]}")
+                         .status_code, 200)
+        page = self.client.post(f"/scenarios/{ids[0]}/restore",
+                                follow_redirects=True)
+        self.assertIn("вернуть его нельзя", page.get_data(as_text=True))
 
     def test_restore_of_live_or_missing_scenario(self):
         scenario_id = self.create()
         response = self.client.post(f"/scenarios/{scenario_id}/restore")
         self.assertEqual(response.headers["Location"],
                          f"/scenarios/{scenario_id}")
-        self.assertEqual(
-            self.client.post("/scenarios/999/restore").status_code, 404)
+        # Строку уже стёрли окончательно -- объяснение, а не 404
+        page = self.client.post("/scenarios/999/restore",
+                                follow_redirects=True)
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("вернуть его нельзя", page.get_data(as_text=True))
+
+    def test_huge_id_is_404_not_500(self):
+        huge = 10**20
+        for url in (f"/scenarios/{huge}", f"/scenarios/{huge}/export.csv",
+                    f"/scenarios/{huge}/edit", f"/scenarios/new?copy={huge}",
+                    f"/scenarios/{2**63}"):
+            self.assertEqual(self.client.get(url).status_code, 404, url)
+        self.assertEqual(self.client.post(f"/scenarios/{huge}/restore")
+                         .status_code, 302)
+
+    def test_security_headers(self):
+        response = self.client.get("/")
+        self.assertEqual(response.headers["X-Frame-Options"], "DENY")
+        self.assertEqual(response.headers["X-Content-Type-Options"],
+                         "nosniff")
+
+    def test_too_large_request_is_413(self):
+        response = self.client.post("/scenarios/new",
+                                    data={"name": "x" * 100_000})
+        self.assertEqual(response.status_code, 413)
+        self.assertIn("Слишком большой", response.get_data(as_text=True))
 
     def test_optimize_creates_scenario_meeting_limit(self):
         source_id = self.create(windows="1, 1, 1")
@@ -879,6 +967,45 @@ class StaleSourceTest(unittest.TestCase):
         check = self.check()
         self.scenario.service_cv = 0.0
         self.assertIn("изменили", check(self.scenario))
+
+    def test_plain_optimize_checks_source(self):
+        # Подбор без окна прогресса тоже не сохраняет расписание, если
+        # исходный сценарий изменили, пока он шёл
+        from unittest import mock
+
+        import planner
+        client = self.app.test_client()
+
+        def plan_and_edit(**args):
+            db.session.execute(db.update(Scenario).where(
+                Scenario.id == 1).values(mean_service=5.0))
+            db.session.commit()
+            return planner.plan_schedule(**args)
+
+        before = db.session.scalar(db.select(db.func.count(Scenario.id)))
+        with mock.patch("app.plan_schedule", plan_and_edit):
+            page = client.post("/scenarios/1/optimize",
+                               follow_redirects=True)
+        self.assertIn("изменили во время подбора",
+                      page.get_data(as_text=True))
+        self.assertEqual(
+            db.session.scalar(db.select(db.func.count(Scenario.id))), before)
+
+    def test_shortage_with_small_spread_is_not_lower_bound(self):
+        # При постоянном времени обслуживания формула Эрланга завышает
+        # число окон: «не меньше N» было бы неправдой
+        from app import shortage_message
+        self.scenario.arrivals = [120]
+        self.scenario.windows = [11]
+        self.scenario.mean_service = 4.0
+        self.scenario.wait_limit = 1.0
+        self.scenario.max_windows = 11
+        self.scenario.service_cv = 0.0
+        text = shortage_message(self.scenario, [1.2])
+        self.assertNotIn("не меньше", text)
+        self.assertIn("с запасом", text)
+        self.scenario.service_cv = 1.0
+        self.assertIn("не меньше", shortage_message(self.scenario, [1.2]))
 
     def test_deleted_or_replaced_source_rejected(self):
         # SQLite может выдать id удалённого сценария новому -- его отличает

@@ -31,6 +31,7 @@
 
   const MAX_HOURS = Number(box.dataset.maxHours) || 14;
   const MAX_ARRIVALS = Number(box.dataset.maxArrivals) || 200;
+  const MAX_WINDOWS = Number(box.dataset.maxWindows) || 30;
   // Клетки мест в зале -- как в таблице «По часам» на странице сценария:
   // в большом зале их слишком много
   const MAX_SLOTS = 8;
@@ -38,6 +39,9 @@
   let arrivals = [];
   let windows = [];
   let cells = [];
+  // Таблица построена (списки прочитаны). До этого -- или если их не
+  // удалось прочитать -- обработчики не трогают текстовые поля.
+  let active = false;
 
   // ---------- Чтение полей ----------
 
@@ -61,7 +65,8 @@
 
   function room() {
     const v = number(roomField);
-    return Number.isInteger(v) && v >= 1 ? v : null;
+    // Больше MAX_WINDOWS сервер не примет -- и окон в таблице не больше
+    return Number.isInteger(v) && v >= 1 ? Math.min(v, MAX_WINDOWS) : null;
   }
 
   function service() {
@@ -204,7 +209,13 @@
     if (input.value !== String(value)) input.value = String(value);
   }
 
+  function invalid(input, bad) {
+    if (bad) input.setAttribute("aria-invalid", "true");
+    else input.removeAttribute("aria-invalid");
+  }
+
   function refresh() {
+    if (!active) return;
     const top = Math.max(1, ...arrivals);
     const r = room();
     cells.forEach((cell, i) => {
@@ -218,10 +229,13 @@
       show(cell.flow, arrivals[i]);
       show(cell.win, windows[i]);
       cell.win.max = r === null ? "" : String(r);
-      cell.flow.toggleAttribute("aria-invalid", arrivals[i] > MAX_ARRIVALS);
-      cell.win.toggleAttribute("aria-invalid", r !== null && windows[i] > r);
-      cell.minus.disabled = windows[i] <= 0;
-      cell.plus.disabled = r !== null && windows[i] >= r;
+      invalid(cell.flow, arrivals[i] > MAX_ARRIVALS);
+      invalid(cell.win, r !== null && windows[i] > r);
+      // aria-disabled, а не disabled: отключённая кнопка теряет фокус, и
+      // с клавиатуры пришлось бы искать её заново (клик на границе ничего
+      // не меняет -- значение всё равно ограничено)
+      cell.minus.setAttribute("aria-disabled", String(windows[i] <= 0));
+      cell.plus.setAttribute("aria-disabled", String(r !== null && windows[i] >= r));
       cell.bar.style.width = `${(100 * arrivals[i]) / top}%`;
       cell.slots.querySelectorAll(".hslot").forEach((slot, k) => {
         slot.classList.toggle("hslot--on", k < windows[i]);
@@ -245,8 +259,10 @@
       "Оплаченные часы и затраты со сменами посчитаются после сохранения.";
   }
 
-  // Списки для сервера -- из таблицы
+  // Списки для сервера -- из таблицы. В режиме «Ввести списком» поля
+  // принадлежат пользователю: таблица их не переписывает.
   function sync() {
+    if (!raw.hidden) return;
     arrivalsField.value = arrivals.join(", ");
     windowsField.value = windows.join(", ");
     const open = openHour();
@@ -267,6 +283,8 @@
   // Пока набирают -- принимаем любое целое (проверит сервер); по уходу
   // из поля -- приводим к допустимому.
   rows.addEventListener("input", (event) => {
+    // Значения правят -- сообщения сервера о прежних значениях устарели
+    errors.replaceChildren();
     const input = event.target;
     const i = Number(input.closest("tr").dataset.i);
     const v = number(input);
@@ -376,6 +394,7 @@
   });
 
   role("erlang").addEventListener("click", () => {
+    if (!ensureTable()) return;
     const s = service();
     const limit = number(limitField);
     const r = room();
@@ -431,7 +450,7 @@
   presetSelect.addEventListener("change", () => {
     const preset = PRESETS[presetSelect.value];
     presetSelect.value = "";
-    if (!preset) return;
+    if (!preset || !ensureTable()) return;
     const n = arrivals.length;
     const before = arrivals.reduce((a, b) => a + b, 0);
     // Клиентов за день столько же, сколько было (если было ноль -- по 20
@@ -455,10 +474,15 @@
     const lines = text.replace(/^\ufeff/, "").split(/\r?\n/)
       .map((l) => l.trim()).filter(Boolean);
     if (!lines.length) throw new Error("Файл пустой.");
-    const sep = /;/.test(lines[0]) ? ";" : /\t/.test(lines[0]) ? "\t" : ",";
+    const sep = /;/.test(lines[0]) ? ";" : /\t/.test(lines[0]) ? "\t"
+      : /,/.test(lines[0]) ? "," : /\s+/;
     const rowsOf = lines.map((l) => l.split(sep).map((c) => c.trim().replace(/^"|"$/g, "")));
     const num = (cell) => {
-      const t = cell.replace(/\s/g, "").replace(",", ".");
+      // Пробел внутри числа допустим только как разделитель тысяч
+      // («1 200»); «5 7» -- это не число 57
+      const raw = cell.trim();
+      const t = (/^\d{1,3}([ \u00a0]\d{3})+(,\d+)?$/.test(raw)
+        ? raw.replace(/[ \u00a0]/g, "") : raw).replace(",", ".");
       return t !== "" && Number.isFinite(Number(t)) ? Number(t) : null;
     };
     let header = null;
@@ -484,17 +508,33 @@
     if (flowCol >= 0) {
       flow = rowsOf.map((r) => num(r[flowCol] ?? ""));
       if (winCol >= 0) wins = rowsOf.map((r) => num(r[winCol] ?? ""));
-    } else if (rowsOf.length <= 2 && rowsOf[0].filter((c) => num(c) !== null).length > 2) {
+    } else if (rowsOf.length <= 2 && !/^\d{1,2}:\d{2}/.test(rowsOf[0][0]) &&
+               rowsOf[0].filter((c) => num(c) !== null).length >
+                 (rowsOf.length === 1 ? 1 : 2)) {
       // Строка чисел (как в Excel по горизонтали); вторая -- окна
       flow = rowsOf[0].map(num).filter((v) => v !== null);
       if (rowsOf[1]) wins = rowsOf[1].map(num).filter((v) => v !== null);
     } else {
       // Столбцы: необязательный час, затем клиенты и, может быть, окна
-      const numeric = rowsOf.map((r) => r.map(num).filter((v) => v !== null));
+      let numeric = rowsOf.map((r) => r.map(num).filter((v) => v !== null));
+      // Разное число значений в строках -- непонятно, что где: лучше
+      // сказать, чем молча потерять часть чисел
+      if (new Set(numeric.map((r) => r.length)).size > 1) {
+        throw new Error("В строках разное число значений.");
+      }
+      // Первый столбец -- номера часов (9, 10, 11, …), если за ним ещё
+      // два числа: клиенты и окна
+      const first = numeric.map((r) => r[0]);
+      if (numeric.length > 1 && numeric.every((r) => r.length >= 3) &&
+          first.every((h, k) => Number.isInteger(h) && h === first[0] + k) &&
+          first[0] >= 0 && first[first.length - 1] <= 23) {
+        open = first[0];
+        numeric = numeric.map((r) => r.slice(1));
+      }
       flow = numeric.map((r) => (r.length ? r[0] : null));
       if (numeric.every((r) => r.length >= 2)) wins = numeric.map((r) => r[1]);
     }
-    const hourMatch = /^(\d{1,2}):00/.exec(rowsOf[0]?.[0] || "");
+    const hourMatch = open === null && /^(\d{1,2}):00/.exec(rowsOf[0]?.[0] || "");
     if (hourMatch && flowCol !== 0) open = Number(hourMatch[1]);
     const check = (list, what, high, why) => {
       if (list.some((v) => v === null || v < 0 || !Number.isInteger(v))) {
@@ -516,7 +556,42 @@
   function showTable() {
     raw.hidden = true;
     tableWrap.hidden = false;
+    closeWrap.hidden = false;
+    errors.hidden = false;
     rawButton.textContent = "Ввести списком";
+  }
+
+  // Списки из текстовых полей -- в таблицу. false и сообщение, если их
+  // не прочитать.
+  function applyRaw() {
+    const a = parse(arrivalsField.value);
+    const w = parse(windowsField.value);
+    if (!a || !w || !a.length) {
+      say("Не получилось прочитать списки: нужны целые числа через запятую или пробел.");
+      return false;
+    }
+    if (a.length !== w.length) {
+      say(`В потоке ${a.length} ${plural(a.length, "число", "числа", "чисел")}, ` +
+          `а в окнах ${w.length}: нужно поровну.`);
+      return false;
+    }
+    if (a.length > MAX_HOURS) {
+      say(`Не больше ${MAX_HOURS} часов.`);
+      return false;
+    }
+    arrivals = a;
+    windows = w;
+    active = true;
+    showTable();
+    say("");
+    build();
+    return true;
+  }
+
+  // Перед действием над таблицей в режиме «Ввести списком» сначала
+  // забираем то, что пользователь ввёл в поля
+  function ensureTable() {
+    return raw.hidden || applyRaw();
   }
 
   const fileInput = role("file");
@@ -545,6 +620,7 @@
     const last = windows[windows.length - 1] ?? 1;
     windows = table.wins || table.flow.map((_, i) => windows[i] ?? last);
     arrivals = table.flow;
+    active = true;
     showTable();
     build();
     const people = arrivals.reduce((a, b) => a + b, 0);
@@ -558,30 +634,15 @@
     if (raw.hidden) {
       raw.hidden = false;
       tableWrap.hidden = true;
+      // Час закрытия и ошибки над таблицей относятся к таблице; у полей
+      // свои сообщения
+      closeWrap.hidden = true;
+      errors.hidden = true;
       rawButton.textContent = "Показать таблицей";
       arrivalsField.focus();
       return;
     }
-    const a = parse(arrivalsField.value);
-    const w = parse(windowsField.value);
-    if (!a || !w || !a.length) {
-      say("Не получилось прочитать списки: нужны целые числа через запятую или пробел.");
-      return;
-    }
-    if (a.length !== w.length) {
-      say(`В потоке ${a.length} ${plural(a.length, "число", "числа", "чисел")}, ` +
-          `а в окнах ${w.length}: нужно поровну.`);
-      return;
-    }
-    if (a.length > MAX_HOURS) {
-      say(`Не больше ${MAX_HOURS} часов.`);
-      return;
-    }
-    arrivals = a;
-    windows = w;
-    showTable();
-    say("");
-    build();
+    applyRaw();
   });
 
   // На всякий случай -- свежие списки перед отправкой (в режиме таблицы)
@@ -602,6 +663,7 @@
   }
   arrivals = startArrivals;
   windows = startWindows;
+  active = true;
   // Ошибки сервера у скрытых полей-списков -- над таблицей
   const messages = [...raw.querySelectorAll(".error")].map((e) => e.textContent.trim());
   for (const text of messages) {
