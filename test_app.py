@@ -185,6 +185,30 @@ class AppTest(unittest.TestCase):
         self.assertEqual(page.status_code, 200)
         self.assertIn("моделировать нечего", page.get_data(as_text=True))
 
+    def test_lists_pasted_from_spreadsheet(self):
+        # Строка из Excel приходит через табуляцию, из заметок -- через
+        # пробел; запятая и точка с запятой работают как раньше
+        page = self.client.post("/scenarios/new", data={
+            **VALID, "arrivals": "20\t40\t20", "windows": "2 3;2"},
+            follow_redirects=True)
+        self.assertEqual(page.status_code, 200)
+        with self.app.app_context():
+            scenario = db.session.scalars(db.select(Scenario)).one()
+            self.assertEqual(scenario.arrivals, [20, 40, 20])
+            self.assertEqual(scenario.windows, [2, 3, 2])
+
+    def test_form_has_hour_editor_and_plain_fields(self):
+        # Редактор по часам строится скриптом поверх обычных полей: без
+        # JavaScript форма работает с текстовыми списками
+        html = self.client.get("/scenarios/new").get_data(as_text=True)
+        self.assertIn('data-max-hours="14"', html)
+        self.assertIn('data-max-arrivals="200"', html)
+        self.assertIn('name="arrivals"', html)
+        self.assertIn('name="windows"', html)
+        self.assertIn("hours.js", html)
+        # Час закрытия -- только для редактора, серверу не отправляется
+        self.assertNotIn('name="close_hour"', html)
+
     def test_tiny_flow_has_no_nan(self):
         scenario_id = self.create(arrivals="0, 0, 1", windows="1, 1, 1")
         page = self.client.get(f"/scenarios/{scenario_id}")
