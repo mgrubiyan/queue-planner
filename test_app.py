@@ -208,6 +208,12 @@ class AppTest(unittest.TestCase):
         self.assertIn("hours.js", html)
         # Час закрытия -- только для редактора, серверу не отправляется
         self.assertNotIn('name="close_hour"', html)
+        # Загрузка CSV читается в браузере: поле файла без name (форма не
+        # multipart, иначе на сервер ушло бы имя файла вместо данных)
+        file_input = re.search(r"<input[^>]*type=\"file\"[^>]*>", html)
+        self.assertIsNotNone(file_input)
+        self.assertNotIn("name=", file_input.group(0))
+        self.assertIn('data-role="preset"', html)
 
     def test_tiny_flow_has_no_nan(self):
         scenario_id = self.create(arrivals="0, 0, 1", windows="1, 1, 1")
@@ -221,6 +227,92 @@ class AppTest(unittest.TestCase):
         text = page.get_data(as_text=True)
         self.assertIn("между 0 и 23", text)
         self.assertNotIn("за полночь", text)
+
+    def test_shift_longer_than_day_explained(self):
+        # Смена 4 ч при дне 3 ч считается сменой на весь день -- так и
+        # должно быть написано, а не «4 ч»
+        scenario_id = self.create(shift_hours="4")
+        text = self.client.get(f"/scenarios/{scenario_id}").get_data(
+            as_text=True)
+        self.assertIn("задано 4&nbsp;ч, но рабочий день", text)
+        self.assertIn("смена длится весь день, 3&nbsp;ч", text)
+        # Смена короче дня -- просто длина
+        scenario_id = self.create(shift_hours="2")
+        text = self.client.get(f"/scenarios/{scenario_id}").get_data(
+            as_text=True)
+        self.assertNotIn("но рабочий день", text)
+        self.assertIn("<dd>2&nbsp;ч</dd>", text)
+
+    def test_copy_opens_prefilled_form(self):
+        source_id = self.create(name="Утро", arrivals="20, 40, 20",
+                                windows="2, 3, 2", shift_hours="2")
+        page = self.client.get(f"/scenarios/new?copy={source_id}")
+        text = page.get_data(as_text=True)
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("Копия: Утро", text)
+        self.assertIn('value="Утро (копия)"', text)
+        self.assertIn('value="20, 40, 20"', text)
+        self.assertIn('value="2, 3, 2"', text)
+        # «Отмена» возвращает к исходному сценарию
+        self.assertIn(f'href="/scenarios/{source_id}"', text)
+        # Открытие формы ничего не создаёт
+        with self.app.app_context():
+            self.assertEqual(db.session.scalar(
+                db.select(db.func.count(Scenario.id))), 1)
+
+    def test_copy_is_independent_scenario(self):
+        source_id = self.create()
+        with self.app.app_context():
+            source = db.session.get(Scenario, source_id)
+            source.plan_source = {"name": "исходный"}
+            db.session.commit()
+        copy_id = self.create(name="Копия")
+        self.assertNotEqual(copy_id, source_id)
+        with self.app.app_context():
+            self.assertIsNone(db.session.get(Scenario, copy_id).plan_source)
+            self.assertIsNotNone(
+                db.session.get(Scenario, source_id).plan_source)
+
+    def test_copy_name_fits_limit(self):
+        source_id = self.create(name="Я" * 100)
+        text = self.client.get(f"/scenarios/new?copy={source_id}").get_data(
+            as_text=True)
+        name = re.search(r'id="name"[^>]*value="([^"]*)"', text) or \
+            re.search(r'value="([^"]*)"[^>]*id="name"', text)
+        self.assertEqual(len(name.group(1)), 100)
+        self.assertTrue(name.group(1).endswith(" (копия)"))
+
+    def test_copy_of_missing_scenario_is_404(self):
+        self.assertEqual(
+            self.client.get("/scenarios/new?copy=999").status_code, 404)
+
+    def test_service_spread_saved_and_used(self):
+        exp_id = self.create(arrivals="40, 40, 40", windows="3, 3, 3")
+        const_id = self.create(arrivals="40, 40, 40", windows="3, 3, 3",
+                               service_cv="0")
+        with self.app.app_context():
+            exp = db.session.get(Scenario, exp_id)
+            const = db.session.get(Scenario, const_id)
+            self.assertEqual(exp.service_cv, 1.0)  # по умолчанию
+            self.assertEqual(const.service_cv, 0.0)
+            # Те же окна, постоянное обслуживание -- очередь короче
+            self.assertLess(const.latest.mean_wait, exp.latest.mean_wait)
+        text = self.client.get(f"/scenarios/{const_id}").get_data(
+            as_text=True)
+        self.assertIn("ровно 4,0 мин", text)
+        self.assertIn("Поллачека", text)
+        self.assertNotIn("экспоненциальное распределение, в среднем", text)
+        # Копия переносит разброс
+        form = self.client.get(f"/scenarios/new?copy={const_id}").get_data(
+            as_text=True)
+        self.assertRegex(form, r'<option selected value="0.0">|'
+                               r'<option value="0.0" selected>')
+
+    def test_bad_service_spread_rejected(self):
+        page = self.client.post("/scenarios/new",
+                                data={**VALID, "service_cv": "0.3"})
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("field--error", page.get_data(as_text=True))
 
     def test_overload_explained(self):
         # 60 чел/ч по 4 мин на 2 окна: окна принимают 30 чел/ч -- очередь
@@ -255,6 +347,47 @@ class AppTest(unittest.TestCase):
         self.assertIsNone(charts.histogram_chart(
             {"edges": [0.0, 0.1], "shares": [0.0]}, 0.0))
 
+    def test_queue_tail_cropped(self):
+        # Перегрузка: очередь дослуживается 100 ч. График показывает
+        # 2 ч после закрытия, а длительность хвоста -- подписью
+        import charts
+        queue, cut = charts.crop_tail([1.0] * (3 * 60 + 6000), 3)
+        self.assertTrue(cut)
+        self.assertEqual(len(queue), 3 * 60 + 120 + 1)
+        queue, cut = charts.crop_tail([1.0] * (3 * 60 + 30), 3)
+        self.assertFalse(cut)
+        self.assertEqual(len(queue), 3 * 60 + 30)
+        # С обрезкой и подписью график строится
+        self.assertTrue(charts.queue_chart([1.0] * (3 * 60 + 6000), 9, 3,
+                                           overtime=6000.0))
+        self.assertEqual(charts.duration(6000.0), "100,0 ч")
+        self.assertEqual(charts.duration(45.2), "45 мин")
+
+    def test_export_csv_for_excel(self):
+        scenario_id = self.create(name="=HYPERLINK(\"x\")",
+                                  arrivals="20, 40, 20", windows="2, 3, 2")
+        response = self.client.get(f"/scenarios/{scenario_id}/export.csv")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.mimetype, "text/csv")
+        self.assertIn(f"filename=scenario-{scenario_id}.csv",
+                      response.headers["Content-Disposition"])
+        text = response.get_data(as_text=True)
+        self.assertTrue(text.startswith("\ufeff"))  # BOM для Excel
+        lines = text.lstrip("\ufeff").splitlines()
+        self.assertEqual(len(lines), 4)  # заголовок + 3 часа
+        self.assertTrue(lines[0].startswith("Час;Клиентов в час;Окон"))
+        cells = lines[2].split(";")
+        self.assertEqual(cells[:3], ["10:00–11:00", "40", "3"])
+        self.assertRegex(cells[4], r"^\d+,\d{2}$")  # десятичная запятая
+        self.assertIn(cells[7], ("да", "нет"))
+        # Название (его вводит кто угодно) в файл не попадает: строка
+        # с «=» стала бы в Excel формулой
+        self.assertNotIn("HYPERLINK", text)
+
+    def test_export_missing_scenario_is_404(self):
+        self.assertEqual(
+            self.client.get("/scenarios/999/export.csv").status_code, 404)
+
     def test_number_range_validated(self):
         page = self.client.post("/scenarios/new",
                                 data={**VALID, "mean_service": "0"})
@@ -274,6 +407,54 @@ class AppTest(unittest.TestCase):
         self.assertEqual(response.status_code, 302)
         missing = self.client.get(f"/scenarios/{scenario_id}")
         self.assertEqual(missing.status_code, 404)
+
+    def test_delete_can_be_undone(self):
+        scenario_id = self.create(name="Утро")
+        page = self.client.post(f"/scenarios/{scenario_id}/delete",
+                                follow_redirects=True)
+        text = page.get_data(as_text=True)
+        self.assertIn("Сценарий «Утро» удалён", text)
+        self.assertIn(f'action="/scenarios/{scenario_id}/restore"', text)
+        # Удалённый нигде не виден
+        self.assertNotIn(f'href="/scenarios/{scenario_id}"', text)
+        for url in (f"/scenarios/{scenario_id}",
+                    f"/scenarios/{scenario_id}/edit",
+                    f"/scenarios/{scenario_id}/export.csv",
+                    f"/scenarios/new?copy={scenario_id}"):
+            self.assertEqual(self.client.get(url).status_code, 404, url)
+        compare = self.client.get(f"/compare?ids={scenario_id}")
+        self.assertNotIn("Утро", compare.get_data(as_text=True))
+        # «Вернуть» -- снова на месте, с результатами
+        response = self.client.post(f"/scenarios/{scenario_id}/restore")
+        self.assertEqual(response.headers["Location"],
+                         f"/scenarios/{scenario_id}")
+        page = self.client.get(f"/scenarios/{scenario_id}")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("Норматив", page.get_data(as_text=True))
+
+    def test_undo_expires_and_old_deleted_are_purged(self):
+        from datetime import datetime, timedelta
+        old_id = self.create()
+        self.client.post(f"/scenarios/{old_id}/delete")
+        with self.app.app_context():
+            old = db.session.get(Scenario, old_id)
+            old.deleted_at = datetime.now() - timedelta(minutes=11)
+            db.session.commit()
+        page = self.client.post(f"/scenarios/{old_id}/restore",
+                                follow_redirects=True)
+        self.assertIn("вернуть его нельзя", page.get_data(as_text=True))
+        # Следующее создание вычищает его из базы
+        self.create()
+        with self.app.app_context():
+            self.assertIsNone(db.session.get(Scenario, old_id))
+
+    def test_restore_of_live_or_missing_scenario(self):
+        scenario_id = self.create()
+        response = self.client.post(f"/scenarios/{scenario_id}/restore")
+        self.assertEqual(response.headers["Location"],
+                         f"/scenarios/{scenario_id}")
+        self.assertEqual(
+            self.client.post("/scenarios/999/restore").status_code, 404)
 
     def test_optimize_creates_scenario_meeting_limit(self):
         source_id = self.create(windows="1, 1, 1")
@@ -536,6 +717,25 @@ class CsrfFlowTest(unittest.TestCase):
             self.assertIn("Демо: МФЦ с обеденным спадом", page, url)
             self.assertIn('class="num bad"', page, url)  # норматив нарушен
 
+    def test_undo_button_carries_valid_token(self):
+        home = self.client.get("/").get_data(as_text=True)
+        token = re.search(r'name="csrf_token" type="hidden" value="([^"]+)"',
+                          home).group(1)
+        self.client.post("/demo", data={"csrf_token": token})
+        page = self.client.post("/scenarios/1/delete",
+                                data={"csrf_token": token},
+                                follow_redirects=True).get_data(as_text=True)
+        undo = re.search(r'action="/scenarios/1/restore">\s*<input '
+                         r'type="hidden" name="csrf_token" value="([^"]+)"',
+                         page)
+        self.assertIsNotNone(undo)
+        self.assertEqual(self.client.post("/scenarios/1/restore").status_code,
+                         400)
+        response = self.client.post("/scenarios/1/restore",
+                                    data={"csrf_token": undo.group(1)})
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(self.client.get("/scenarios/1").status_code, 200)
+
     def test_stale_form_explained(self):
         # Токен устарел: форма показывается снова и объясняет почему.
         page = self.client.post("/scenarios/new",
@@ -599,8 +799,8 @@ class UpgradeSchemaTest(unittest.TestCase):
         client = self.make_app().test_client()
         columns = self.columns()
         self.assertNotIn("seed", columns)
-        self.assertTrue({"max_windows", "shift_hours",
-                         "plan_source_json"} <= columns)
+        self.assertTrue({"max_windows", "shift_hours", "plan_source_json",
+                         "deleted_at", "service_cv"} <= columns)
         # Старый сценарий открывается и пересчитывается с прежними
         # значениями: 30 окон в помещении и смена 1 ч.
         self.assertEqual(client.get("/scenarios/1").status_code, 200)
@@ -671,6 +871,13 @@ class StaleSourceTest(unittest.TestCase):
     def test_edited_source_rejected(self):
         check = self.check()
         self.scenario.arrivals = [20, 40, 60]
+        self.assertIn("изменили", check(self.scenario))
+
+    def test_changed_service_spread_rejected(self):
+        # Расписание подобрано для одного разброса обслуживания -- к
+        # другому оно не подходит
+        check = self.check()
+        self.scenario.service_cv = 0.0
         self.assertIn("изменили", check(self.scenario))
 
     def test_deleted_or_replaced_source_rejected(self):
@@ -754,6 +961,19 @@ class LimitsTest(unittest.TestCase):
         self.assertEqual(page.status_code, 200)
         self.assertIn("предел числа сценариев", text)
         self.assertIn('value="Мой пункт"', text)
+
+    def test_deleted_do_not_count_but_restore_checks_cap(self):
+        app = self.make_app(MAX_SCENARIOS=1, RATELIMIT_ENABLED=False)
+        client = app.test_client()
+        client.post("/demo")
+        # Удалённый место не занимает: новый создаётся
+        client.post("/scenarios/1/delete")
+        response = client.post("/scenarios/new", data=VALID)
+        self.assertEqual(response.status_code, 302)
+        # А вернуть удалённый уже некуда
+        page = client.post("/scenarios/1/restore", follow_redirects=True)
+        self.assertIn("предел числа сценариев", page.get_data(as_text=True))
+        self.assertEqual(client.get("/scenarios/1").status_code, 404)
 
     def test_stream_respects_scenario_cap(self):
         app = self.make_app(MAX_SCENARIOS=1, RATELIMIT_ENABLED=False)

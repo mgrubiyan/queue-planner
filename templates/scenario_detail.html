@@ -11,6 +11,8 @@
   </div>
   <div class="actions">
     <a class="btn" href="{{ url_for('main.edit', scenario_id=scenario.id) }}">Изменить</a>
+    <a class="btn" href="{{ url_for('main.create', copy=scenario.id) }}"
+       title="Новый сценарий с теми же параметрами — чтобы изменить и сравнить">Копировать</a>
     {# Неизменённое подобранное расписание подбирать заново незачем:
        получилась бы точная копия (см. optimize в app.py). #}
     {% if not scenario.plan_source %}
@@ -127,9 +129,9 @@
 
   <div class="cards">
     <div class="card"><span class="card__value">{{ run.customers_per_day|num(0) }}</span>клиентов в день</div>
-    <div class="card"><span class="card__value">{{ run.mean_wait|num }} мин {{ error_margin(ci.mean_wait) }}</span>среднее ожидание</div>
-    <div class="card"><span class="card__value">{{ run.p95_wait|num }} мин {{ error_margin(ci.p95_wait) }}</span>95&nbsp;% ждут не дольше (за день)</div>
-    <div class="card"><span class="card__value">{{ (run.p_wait * 100)|num(0) }}&nbsp;% {{ error_margin(ci.p_wait, 100, 0) }}</span>клиентов стояли в очереди</div>
+    <div class="card"><span class="card__value"><span class="nowrap">{{ run.mean_wait|num }} мин</span> {{ error_margin(ci.mean_wait) }}</span>среднее ожидание</div>
+    <div class="card"><span class="card__value"><span class="nowrap">{{ run.p95_wait|num }} мин</span> {{ error_margin(ci.p95_wait) }}</span>95&nbsp;% ждут не дольше (за день)</div>
+    <div class="card"><span class="card__value"><span class="nowrap">{{ (run.p_wait * 100)|num(0) }}&nbsp;%</span> {{ error_margin(ci.p_wait, 100, 0) }}</span>клиентов стояли в очереди</div>
     {% if scenario.shift_length > 1 %}
       <div class="card"><span class="card__value">{{ scenario.staff_count }}</span>сотрудников выходят на смены</div>
     {% else %}
@@ -189,7 +191,8 @@
                mean=details.hourly|map(attribute='mean_wait')|list,
                cis=ci.hourly_p95 if ci else none) }}
   <p class="day-note">Клетки — места в зале, закрашены открытые окна. Синим —
-    часы, где 95&nbsp;% клиентов ждут не дольше норматива, оранжевым — дольше.</p>
+    часы, где 95&nbsp;% клиентов ждут не дольше норматива, оранжевым — дольше.
+    <a href="{{ url_for('main.export', scenario_id=scenario.id) }}" download>Скачать таблицу (CSV для Excel)</a></p>
 
   <h2>Сотрудники</h2>
   <section class="panel staff" aria-label="Сотрудники">
@@ -230,7 +233,7 @@
       <dt>Сверхурочно</dt>
       <dd>
         {% if run.overtime_hours >= 0.05 %}{{ run.overtime_hours|num }}&nbsp;ч: после закрытия
-          окна последнего часа дослуживают очередь (в среднем {{ run.overtime|num }}&nbsp;мин)
+          окна последнего часа дослуживают очередь (в среднем {{ run.overtime|duration }})
         {% else %}нет: к закрытию очередь успевает разойтись{% endif %}
       </dd>
     </dl>
@@ -247,8 +250,14 @@
     <summary>Как получены эти цифры</summary>
     <p><strong>Модель.</strong> Клиенты приходят случайно и независимо друг
       от друга (пуассоновский поток) с заданной интенсивностью в каждый час.
-      Время обслуживания тоже случайное (экспоненциальное распределение,
-      в среднем {{ scenario.mean_service|num }} мин). Очередь одна общая:
+      {% if scenario.exponential_service %}Время обслуживания тоже случайное
+      (экспоненциальное распределение, в среднем {{ scenario.mean_service|num }} мин).
+      {% elif scenario.service_cv > 0 %}Время обслуживания случайное, но разброс
+      меньше экспоненциального: гамма-распределение со средним
+      {{ scenario.mean_service|num }} мин и коэффициентом вариации
+      {{ scenario.service_cv|num }}.
+      {% else %}Время обслуживания одинаковое у всех клиентов:
+      {{ scenario.mean_service|num }} мин.{% endif %} Очередь одна общая:
       клиента вызывает первое освободившееся окно. Пришедших до закрытия
       дослуживают после него.</p>
     <p><strong>Объём опыта.</strong> Имитировано рабочих дней:
@@ -269,7 +278,11 @@
     <p><strong>Проверка модели.</strong> При постоянном потоке результаты
       имитации совпадают с формулой Эрланга C для системы M/M/c в пределах
       погрешности, а интервалы выше накрывают точное значение примерно
-      в 95&nbsp;% опытов — это проверяет скрипт <code>validate.py</code>.</p>
+      в 95&nbsp;% опытов — это проверяет скрипт <code>validate.py</code>.
+      {% if not scenario.exponential_service %}Формула Эрланга верна только
+      для экспоненциального обслуживания. Модель с меньшим разбросом
+      проверена формулой Поллачека — Хинчина для одного окна (система
+      M/G/1), она точна при любом распределении.{% endif %}</p>
   </details>
 {% else %}
   <p class="muted">Результатов пока нет: откройте «Изменить» и сохраните сценарий.</p>
@@ -281,8 +294,18 @@
   <dt>Поток по часам, чел/ч</dt><dd>{{ scenario.arrivals|join(', ') }}</dd>
   <dt>Окна по часам</dt><dd>{{ scenario.windows|join(', ') }} (всего {{ scenario.window_hours }} окно-часов)</dd>
   <dt>Окон в помещении</dt><dd>{{ scenario.max_windows }}</dd>
-  <dt>Длина смены</dt><dd>{{ scenario.shift_hours }}&nbsp;ч{% if scenario.shift_hours == 1 %} (почасовой график){% endif %}</dd>
+  <dt>Длина смены</dt>
+  <dd>
+    {%- if scenario.shift_hours == 1 %}1&nbsp;ч (почасовой график)
+    {%- elif scenario.shift_length < scenario.shift_hours %}задано {{ scenario.shift_hours }}&nbsp;ч, но рабочий день
+      короче — смена длится весь день, {{ scenario.shift_length }}&nbsp;ч{% if scenario.shift_length == 1 %} (почасовой график){% endif %}
+    {%- else %}{{ scenario.shift_hours }}&nbsp;ч{% endif -%}
+  </dd>
   <dt>Среднее обслуживание</dt><dd>{{ scenario.mean_service|num }} мин</dd>
+  <dt>Разброс обслуживания</dt>
+  <dd>{% if scenario.exponential_service %}большой: экспоненциальное распределение
+    {%- elif scenario.service_cv > 0 %}умеренный: гамма-распределение, коэффициент вариации {{ scenario.service_cv|num }}
+    {%- else %}нет: каждый клиент обслуживается ровно {{ scenario.mean_service|num }} мин{% endif %}</dd>
   <dt>Норматив</dt><dd>95&nbsp;% клиентов ждут не дольше {{ scenario.wait_limit|num }} мин в каждый час</dd>
   <dt>Оплата часа сотрудника</dt><dd>{{ scenario.window_cost|num(0) }}&nbsp;₽</dd>
   <dt>Создан</dt><dd>{{ scenario.created_at.strftime('%d.%m.%Y %H:%M') }}</dd>

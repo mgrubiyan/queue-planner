@@ -38,6 +38,7 @@
     </div>
     {{ render_field(form.max_windows, inputmode="numeric") }}
     {{ render_field(form.mean_service, inputmode="decimal") }}
+    {{ render_field(form.service_cv, wide=true) }}
   </fieldset>
   <fieldset>
     <legend><span class="legend__num" aria-hidden="true">3</span>Поток и окна по часам</legend>
@@ -52,6 +53,20 @@
       <div class="hours__errors" data-role="errors" role="alert"></div>
       <div class="hours__tools">
         <button class="btn btn--small" type="button" data-role="erlang">Окна по формуле Эрланга</button>
+        {# Шаблон перераспределяет тех же клиентов за день по часам #}
+        <select class="hours__preset" data-role="preset" aria-label="Форма потока: перераспределить клиентов по часам">
+          <option value="">Форма потока…</option>
+          <option value="flat">Ровный</option>
+          <option value="morning">Утренний пик</option>
+          <option value="lunch">Обеденный пик</option>
+          <option value="evening">Вечерний пик</option>
+          <option value="two">Два пика: утро и вечер</option>
+        </select>
+        {# Файл читается в браузере; у поля нет name, на сервер оно не
+           отправляется #}
+        <label class="btn btn--small btn--ghost">Загрузить CSV
+          <input class="sr-only" type="file" accept=".csv,.txt,text/csv,text/plain" data-role="file">
+        </label>
         <button class="btn btn--small btn--ghost" type="button" data-role="raw">Ввести списком</button>
         <p class="hours__status" data-role="status" aria-live="polite"></p>
       </div>
@@ -72,8 +87,10 @@
       <p class="hint hours__legend">Нагрузка — доля времени, когда окна
         заняты. С&nbsp;100&nbsp;% очередь растёт весь час и переходит в
         следующий. «Окна по формуле Эрланга» считает каждый час отдельно,
-        без очереди из соседних: это быстрый ориентир, а точное расписание
-        после сохранения найдёт «Подобрать расписание».</p>
+        без очереди из соседних и для экспоненциального времени
+        обслуживания (при меньшем разбросе окон получится с запасом): это
+        быстрый ориентир, а точное расписание после сохранения найдёт
+        «Подобрать расписание».</p>
     </div>
   </fieldset>
   <fieldset>
