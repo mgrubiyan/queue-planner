@@ -146,7 +146,8 @@ ERROR_MESSAGES = {
 
 def error_page(code: int, message: str):
     def handler(error):
-        return render_template("error.html", message=message), code
+        return render_template("error.html", message=message,
+                               code=code), code
     return handler
 
 

@@ -3,7 +3,13 @@
 {% block title %}Сравнение{% endblock %}
 
 {% block content %}
-<h1>Сравнение сценариев</h1>
+<div class="page-head">
+  <div>
+    <h1>Сравнение сценариев</h1>
+    <p class="muted">Отметьте сценарии и нажмите «Сравнить» — не больше
+      {{ max_compare }} за раз.</p>
+  </div>
+</div>
 {% if scenarios %}
   <form method="get" class="compare-form">
     {% for s in scenarios %}
@@ -21,7 +27,6 @@
       сразу — показаны первые {{ max_compare }} из отмеченных.</p>
   {% endif %}
   {% if image %}
-    <div class="chart-wrap"><img class="chart" src="data:image/svg+xml;base64,{{ image }}" alt="Сравнение сценариев"></div>
     <div class="table-wrap">
       <table class="table">
         <thead>
@@ -38,7 +43,7 @@
             <tr>
               <td><a href="{{ url_for('main.detail', scenario_id=s.id) }}">{{ s.name }}</a></td>
               <td class="num">{{ s.latest.paid_hours|num }}</td>
-              <td class="num nowrap {{ 'good' if s.latest.meets_limit() else 'bad' }}">{{ s.latest.worst_hourly_p95|wait(s.wait_limit) }} {{ error_margin(s.latest.worst_hour_ci) }}</td>
+              <td class="num nowrap {{ 'good' if s.latest.meets_limit() else 'bad' }}"><span class="pill">{{ s.latest.worst_hourly_p95|wait(s.wait_limit) }}</span> {{ error_margin(s.latest.worst_hour_ci) }}</td>
               <td class="num nowrap">{{ s.latest.mean_wait|num }} {{ error_margin(s.latest.ci.mean_wait) }}</td>
               <td class="num">{{ s.latest.cost_per_day|num(0) }}</td>
             </tr>
@@ -46,6 +51,8 @@
         </tbody>
       </table>
     </div>
+    <h2>Качество обслуживания и затраты</h2>
+    <div class="chart-wrap"><img class="chart" src="data:image/svg+xml;base64,{{ image }}" alt="Сравнение сценариев"></div>
     <p class="muted compare-note">«±» — погрешность моделирования (половина
       95&nbsp;% доверительного интервала). Все сценарии считаются на одних
       и тех же случайных числах (метод общих случайных чисел): при

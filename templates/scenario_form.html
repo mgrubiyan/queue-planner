@@ -3,7 +3,13 @@
 {% block title %}{{ title }}{% endblock %}
 
 {% block content %}
-<h1>{{ title }}</h1>
+<div class="page-head">
+  <div>
+    <h1>{{ title }}</h1>
+    <p class="muted">Опишите поток клиентов и окна — после сохранения модель
+      сразу «проиграет» рабочий день.</p>
+  </div>
+</div>
 {# novalidate: проверку выполняет сервер (Flask-WTF), а не браузер #}
 <form method="post" class="form" novalidate data-busy="Считаю…">
   {{ form.csrf_token }}
@@ -15,25 +21,25 @@
     </div>
   {% endif %}
   <fieldset>
-    <legend>Описание</legend>
-    {{ render_field(form.name) }}
-    {{ render_field(form.description, rows=2) }}
+    <legend><span class="legend__num" aria-hidden="true">1</span>Описание</legend>
+    {{ render_field(form.name, wide=true) }}
+    {{ render_field(form.description, wide=true, rows=2) }}
   </fieldset>
   <fieldset>
-    <legend>Клиенты</legend>
+    <legend><span class="legend__num" aria-hidden="true">2</span>Клиенты</legend>
     {{ render_field(form.open_hour) }}
-    {{ render_field(form.arrivals) }}
     {{ render_field(form.mean_service) }}
+    {{ render_field(form.arrivals, wide=true) }}
   </fieldset>
   <fieldset>
-    <legend>Окна и сотрудники</legend>
-    {{ render_field(form.windows) }}
+    <legend><span class="legend__num" aria-hidden="true">3</span>Окна и сотрудники</legend>
+    {{ render_field(form.windows, wide=true) }}
     {{ render_field(form.max_windows) }}
     {{ render_field(form.shift_hours) }}
     {{ render_field(form.window_cost) }}
   </fieldset>
   <fieldset>
-    <legend>Норматив</legend>
+    <legend><span class="legend__num" aria-hidden="true">4</span>Норматив</legend>
     {{ render_field(form.wait_limit) }}
   </fieldset>
   <div class="actions">

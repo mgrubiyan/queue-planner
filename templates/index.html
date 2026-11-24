@@ -1,9 +1,10 @@
 {% extends "base.html" %}
-{% from "_macros.html" import scenario_table %}
+{% from "_macros.html" import scenario_table, day_table %}
 {% block title %}Главная{% endblock %}
 
 {% block content %}
 <section class="hero">
+  <p class="eyebrow">Имитационное моделирование очереди</p>
   <h1>Сколько окон открыть, чтобы очередь не росла?</h1>
   <p>
     Приложение моделирует работу пункта обслуживания (например, МФЦ) по
@@ -21,29 +22,57 @@
   </div>
 </section>
 
-<section class="steps">
+{# Пример -- демо-сценарий (DEMO_SCENARIO в app.py) и результат его
+   расчёта. Числа вписаны сюда: если модель изменится, их надо обновить. #}
+<section class="panel example" aria-labelledby="example-title">
+  <div class="example__head">
+    <div>
+      <h2 id="example-title">День в модели — по часам</h2>
+      <p>Пример: демо-сценарий, три окна весь день, норматив 10&nbsp;мин</p>
+    </div>
+    <p class="keys" aria-hidden="true">
+      <span><i class="key--on"></i>открытое окно</span>
+      <span><i class="key--free"></i>свободное место в зале</span>
+      <span><i class="key--ok"></i>в пределах норматива</span>
+      <span><i class="key--bad"></i>дольше норматива</span>
+    </p>
+  </div>
+  {{ day_table(range(9, 17),
+               [3, 3, 3, 3, 3, 3, 3, 3], 6,
+               [2.9, 11.0, 23.8, 24.5, 6.8, 14.7, 27.5, 22.1], 10.0,
+               customers=[20.2, 34.9, 45.6, 29.7, 15.2, 40.0, 44.9, 24.8]) }}
+  <p class="example__note">
+    Утром и после обеда трёх окон не хватает: очередь растёт, и в худший час
+    95&nbsp;% клиентов ждут до 27,5&nbsp;мин. Подбор расписания находит,
+    сколько окон открыть в каждый час, чтобы норматив выполнялся.
+  </p>
+</section>
+
+<section class="steps" aria-label="Как это работает">
   <div class="step">
-    <span class="step__num">1</span>
+    <span class="step__num">01</span>
     <h3>Задайте поток</h3>
     <p>Сколько клиентов приходит в каждый час и сколько окон открыто.</p>
   </div>
   <div class="step">
-    <span class="step__num">2</span>
+    <span class="step__num">02</span>
     <h3>Посмотрите ожидание</h3>
     <p>Очередь в течение дня, ожидание по часам, загрузка и затраты.</p>
   </div>
   <div class="step">
-    <span class="step__num">3</span>
+    <span class="step__num">03</span>
     <h3>Подберите расписание</h3>
     <p>Сколько сотрудников и на какие смены вывести, чтобы выдержать норматив ожидания с наименьшими затратами.</p>
   </div>
 </section>
 
 <section>
-  <h2>Последние сценарии</h2>
+  <div class="section-head">
+    <h2>Последние сценарии</h2>
+    {% if scenarios %}<a href="{{ url_for('main.scenario_list') }}">Все сценарии →</a>{% endif %}
+  </div>
   {% if scenarios %}
     {{ scenario_table(scenarios) }}
-    <p><a href="{{ url_for('main.scenario_list') }}">Все сценарии →</a></p>
   {% else %}
     <p class="muted">Сценариев пока нет. Начните с демо-примера.</p>
   {% endif %}
