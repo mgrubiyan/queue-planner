@@ -168,7 +168,68 @@ class AppTest(unittest.TestCase):
         page = self.client.post("/scenarios/new",
                                 data={**VALID, "windows": "2, 3"})
         self.assertEqual(page.status_code, 200)
-        self.assertIn("Нужно 3 чисел", page.get_data(as_text=True))
+        self.assertIn("Нужно 3 числа", page.get_data(as_text=True))
+
+    def test_count_word_agrees_with_number(self):
+        for arrivals, expected in (("20", "Нужно 1 число"),
+                                   ("20, 30", "Нужно 2 числа"),
+                                   ("1, 2, 3, 4, 5", "Нужно 5 чисел")):
+            page = self.client.post("/scenarios/new", data={
+                **VALID, "arrivals": arrivals, "windows": "1, 1, 1, 1, 1, 1"})
+            self.assertIn(expected, page.get_data(as_text=True))
+
+    def test_zero_flow_rejected_not_500(self):
+        # Раньше поток из одних нулей ронял расчёт погрешности (500)
+        page = self.client.post("/scenarios/new",
+                                data={**VALID, "arrivals": "0, 0, 0"})
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("моделировать нечего", page.get_data(as_text=True))
+
+    def test_tiny_flow_has_no_nan(self):
+        scenario_id = self.create(arrivals="0, 0, 1", windows="1, 1, 1")
+        page = self.client.get(f"/scenarios/{scenario_id}")
+        self.assertEqual(page.status_code, 200)
+        self.assertNotIn("nan", page.get_data(as_text=True).lower())
+
+    def test_bad_open_hour_gives_one_error(self):
+        page = self.client.post("/scenarios/new",
+                                data={**VALID, "open_hour": "25"})
+        text = page.get_data(as_text=True)
+        self.assertIn("между 0 и 23", text)
+        self.assertNotIn("за полночь", text)
+
+    def test_overload_explained(self):
+        # 60 чел/ч по 4 мин на 2 окна: окна принимают 30 чел/ч -- очередь
+        # растёт, и страница должна сказать почему
+        scenario_id = self.create(arrivals="60, 60, 10",
+                                  windows="2, 2, 2")
+        text = self.client.get(f"/scenarios/{scenario_id}").get_data(
+            as_text=True)
+        self.assertIn("Окна не справляются с потоком: 09:00–11:00", text)
+        self.assertIn("примерно на 30 чел/ч", text)
+        calm = self.create()
+        text = self.client.get(f"/scenarios/{calm}").get_data(as_text=True)
+        self.assertNotIn("не справляются", text)
+        self.assertNotIn("на пределе", text)
+        # Загрузка ровно 100 % (30 чел/ч по 4 мин на 2 окна) -- «на
+        # пределе», а не «не справляются»
+        edge = self.create(arrivals="30, 20, 20", windows="2, 2, 2")
+        text = self.client.get(f"/scenarios/{edge}").get_data(as_text=True)
+        self.assertIn("Окна работают на пределе: 09:00–10:00", text)
+
+    def test_hour_ranges_merge_neighbours(self):
+        from app import hour_ranges
+        scenario_id = self.create(arrivals="1, 1, 1, 1, 1",
+                                  windows="1, 1, 1, 1, 1")
+        with self.app.app_context():
+            scenario = db.session.get(Scenario, scenario_id)
+            text = hour_ranges(scenario, [0, 1, 3])
+        self.assertEqual(text, "09:00–11:00, 12:00–13:00")
+
+    def test_no_histogram_when_nobody_waits(self):
+        import charts
+        self.assertIsNone(charts.histogram_chart(
+            {"edges": [0.0, 0.1], "shares": [0.0]}, 0.0))
 
     def test_number_range_validated(self):
         page = self.client.post("/scenarios/new",
@@ -656,6 +717,19 @@ class LimitsTest(unittest.TestCase):
         with app.app_context():
             count = db.session.scalar(db.select(db.func.count(Scenario.id)))
         self.assertEqual(count, 1)
+
+    def test_form_kept_at_scenario_cap(self):
+        # Заполненная форма не пропадает: её показывают снова с
+        # предупреждением, а не уводят на список
+        app = self.make_app(MAX_SCENARIOS=1, RATELIMIT_ENABLED=False)
+        client = app.test_client()
+        client.post("/demo")
+        page = client.post("/scenarios/new",
+                           data={**VALID, "name": "Мой пункт"})
+        text = page.get_data(as_text=True)
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("предел числа сценариев", text)
+        self.assertIn('value="Мой пункт"', text)
 
     def test_stream_respects_scenario_cap(self):
         app = self.make_app(MAX_SCENARIOS=1, RATELIMIT_ENABLED=False)
