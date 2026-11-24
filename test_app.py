@@ -237,6 +237,49 @@ class AppTest(unittest.TestCase):
         self.assertNotIn("но рабочий день", text)
         self.assertIn("<dd>2&nbsp;ч</dd>", text)
 
+    def test_copy_opens_prefilled_form(self):
+        source_id = self.create(name="Утро", arrivals="20, 40, 20",
+                                windows="2, 3, 2", shift_hours="2")
+        page = self.client.get(f"/scenarios/new?copy={source_id}")
+        text = page.get_data(as_text=True)
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("Копия: Утро", text)
+        self.assertIn('value="Утро (копия)"', text)
+        self.assertIn('value="20, 40, 20"', text)
+        self.assertIn('value="2, 3, 2"', text)
+        # «Отмена» возвращает к исходному сценарию
+        self.assertIn(f'href="/scenarios/{source_id}"', text)
+        # Открытие формы ничего не создаёт
+        with self.app.app_context():
+            self.assertEqual(db.session.scalar(
+                db.select(db.func.count(Scenario.id))), 1)
+
+    def test_copy_is_independent_scenario(self):
+        source_id = self.create()
+        with self.app.app_context():
+            source = db.session.get(Scenario, source_id)
+            source.plan_source = {"name": "исходный"}
+            db.session.commit()
+        copy_id = self.create(name="Копия")
+        self.assertNotEqual(copy_id, source_id)
+        with self.app.app_context():
+            self.assertIsNone(db.session.get(Scenario, copy_id).plan_source)
+            self.assertIsNotNone(
+                db.session.get(Scenario, source_id).plan_source)
+
+    def test_copy_name_fits_limit(self):
+        source_id = self.create(name="Я" * 100)
+        text = self.client.get(f"/scenarios/new?copy={source_id}").get_data(
+            as_text=True)
+        name = re.search(r'id="name"[^>]*value="([^"]*)"', text) or \
+            re.search(r'value="([^"]*)"[^>]*id="name"', text)
+        self.assertEqual(len(name.group(1)), 100)
+        self.assertTrue(name.group(1).endswith(" (копия)"))
+
+    def test_copy_of_missing_scenario_is_404(self):
+        self.assertEqual(
+            self.client.get("/scenarios/new?copy=999").status_code, 404)
+
     def test_overload_explained(self):
         # 60 чел/ч по 4 мин на 2 окна: окна принимают 30 чел/ч -- очередь
         # растёт, и страница должна сказать почему
