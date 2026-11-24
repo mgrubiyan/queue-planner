@@ -10,9 +10,10 @@ base64 и вставляется в <img> без сохранения файло
 """
 import base64
 import io
+import textwrap
 
 from matplotlib.figure import Figure
-from matplotlib.ticker import FuncFormatter
+from matplotlib.ticker import FuncFormatter, MaxNLocator
 
 MEAN_COLOR = "#8fb3d9"
 P95_COLOR = "#1f5f99"
@@ -115,19 +116,43 @@ def histogram_chart(histogram: dict, share_waiting: float):
     return _to_base64(fig)
 
 
-def compare_chart(names: list, p95: list, costs: list) -> str:
+def short_label(name: str, width: int = 30, lines: int = 2) -> str:
+    """Длинное название -- в две строки, дальше обрезается: иначе подписи
+    съедают весь график (полное название -- в таблице под ним)."""
+    parts = textwrap.wrap(name, width) or [""]
+    if len(parts) > lines:
+        last = parts[lines - 1][:width - 1].rstrip()
+        parts = parts[:lines - 1] + [last + "…"]
+    return "\n".join(parts)
+
+
+def compare_chart(names: list, p95: list, costs: list,
+                  errors: list | None = None,
+                  limit: float | None = None) -> str:
     """Сравнение сценариев: качество обслуживания и затраты.
 
     p95 -- 95-й процентиль ожидания в ХУДШИЙ час (тот же критерий,
-    по которому проверяется норматив).
+    по которому проверяется норматив); errors -- его погрешность
+    (None -- неизвестна); limit -- норматив, если он у всех один.
     """
     # Высота растёт с числом сценариев: одна полоса не должна занимать
     # весь график, а десять -- сливаться.
     fig = Figure(figsize=(10, 1.4 + 0.5 * len(names)))
     left, right = fig.subplots(1, 2)
     y = range(len(names))
-    left.barh(list(y), p95, height=0.6, color=P95_COLOR)
-    left.set_yticks(list(y), names)
+    xerr = None
+    if errors and any(errors):
+        upper = [e or 0.0 for e in errors]
+        xerr = [[min(e, v) for e, v in zip(upper, p95)], upper]
+    left.barh(list(y), p95, height=0.6, color=P95_COLOR, xerr=xerr,
+              capsize=3, error_kw={"ecolor": TEXT_COLOR, "elinewidth": 1})
+    if limit is not None:
+        left.axvline(limit, color=LIMIT_COLOR, linestyle="--")
+        # Подпись над графиком, а не легендой: легенда закрывала полосы.
+        left.text(limit, 1.01, f"норматив {limit:g} мин",
+                  transform=left.get_xaxis_transform(), ha="center",
+                  va="bottom", fontsize=8, color=LIMIT_COLOR)
+    left.set_yticks(list(y), [short_label(n) for n in names])
     # Названия вводят пользователи: «$» в них -- обычный символ, а не
     # начало формулы matplotlib (иначе «$\foo$» уронил бы страницу).
     for label in left.get_yticklabels():
@@ -142,6 +167,8 @@ def compare_chart(names: list, p95: list, costs: list) -> str:
     # 12000 -> «12 000», как в таблицах на странице.
     right.xaxis.set_major_formatter(
         FuncFormatter(lambda x, _: f"{x:,.0f}".replace(",", " ")))
+    # Не больше пяти делений: «10 000 12 000 14 000» иначе слипаются.
+    right.xaxis.set_major_locator(MaxNLocator(nbins=5))
     right.grid(axis="x", alpha=0.3)
     fig.suptitle("Сравнение сценариев")
     return _to_base64(fig)

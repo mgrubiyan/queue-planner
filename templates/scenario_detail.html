@@ -10,6 +10,9 @@
   </div>
   <div class="actions">
     <a class="btn" href="{{ url_for('main.edit', scenario_id=scenario.id) }}">Изменить</a>
+    {# Неизменённое подобранное расписание подбирать заново незачем:
+       получилась бы точная копия (см. optimize в app.py). #}
+    {% if not scenario.plan_source %}
     {# data-plan: static/planner.js показывает ход подбора в окне;
        без JavaScript форма отправляется обычным образом #}
     <form method="post" action="{{ url_for('main.optimize', scenario_id=scenario.id) }}"
@@ -18,6 +21,7 @@
       <button class="btn btn--primary" type="submit"
               title="Создаёт новый сценарий с подобранным расписанием">Подобрать расписание</button>
     </form>
+    {% endif %}
     {# tojson экранирует кавычки, поэтому любое название безопасно в JS #}
     <form method="post" action="{{ url_for('main.delete', scenario_id=scenario.id) }}"
           onsubmit='return confirm({{ ("Удалить сценарий «" ~ scenario.name ~ "»?")|tojson }});'>
@@ -188,10 +192,10 @@
   </div>
 
   <h2>Графики</h2>
-  <img class="chart" src="data:image/svg+xml;base64,{{ images.hourly }}" alt="Ожидание по часам">
-  <img class="chart" src="data:image/svg+xml;base64,{{ images.queue }}" alt="Длина очереди в течение дня">
+  <div class="chart-wrap"><img class="chart" src="data:image/svg+xml;base64,{{ images.hourly }}" alt="Ожидание по часам"></div>
+  <div class="chart-wrap"><img class="chart" src="data:image/svg+xml;base64,{{ images.queue }}" alt="Длина очереди в течение дня"></div>
   {% if images.histogram %}
-    <img class="chart" src="data:image/svg+xml;base64,{{ images.histogram }}" alt="Распределение ожидания">
+    <div class="chart-wrap"><img class="chart" src="data:image/svg+xml;base64,{{ images.histogram }}" alt="Распределение ожидания"></div>
   {% endif %}
 
   <details class="method">

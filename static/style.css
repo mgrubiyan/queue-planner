@@ -305,6 +305,10 @@ h2 { font-size: 1.25rem; margin: 2rem 0 0.8rem; }
 .page-head { row-gap: 0; }
 .page-head p { margin-bottom: 0; }
 .page-head .actions { margin: 1.2rem 0 0.4rem; }
+/* Заголовок и одна кнопка в строку: кнопка по линии текста заголовка,
+   а не по верхнему краю его блока (иначе она «висит» выше). */
+.page-head--inline { align-items: baseline; }
+.compare-note { font-size: 0.9rem; max-width: 70ch; margin-top: 12px; }
 
 /* Таблицы. border-collapse: separate -- иначе скругление углов
    не работает; рамки между строками рисуются у ячеек. */
@@ -361,6 +365,12 @@ h2 { font-size: 1.25rem; margin: 2rem 0 0.8rem; }
   display: block; width: 100%; height: auto; padding: 8px;
   background: var(--surface); border: 1px solid var(--border);
   border-radius: var(--radius); margin: 12px 0;
+}
+/* На телефоне график шириной в экран нечитаем (подписи ~5 px):
+   он остаётся крупным и прокручивается по горизонтали, как таблицы. */
+@media (max-width: 600px) {
+  .chart-wrap { overflow-x: auto; margin: 12px 0; }
+  .chart-wrap .chart { width: 720px; max-width: none; margin: 0; }
 }
 
 /* Параметры */
