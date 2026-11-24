@@ -191,7 +191,8 @@
                mean=details.hourly|map(attribute='mean_wait')|list,
                cis=ci.hourly_p95 if ci else none) }}
   <p class="day-note">Клетки — места в зале, закрашены открытые окна. Синим —
-    часы, где 95&nbsp;% клиентов ждут не дольше норматива, оранжевым — дольше.</p>
+    часы, где 95&nbsp;% клиентов ждут не дольше норматива, оранжевым — дольше.
+    <a href="{{ url_for('main.export', scenario_id=scenario.id) }}" download>Скачать таблицу (CSV для Excel)</a></p>
 
   <h2>Сотрудники</h2>
   <section class="panel staff" aria-label="Сотрудники">
