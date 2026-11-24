@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_macros.html" import error_margin %}
 {% block title %}{{ scenario.name }}{% endblock %}
 
 {% block content %}
@@ -45,11 +46,28 @@
     <div class="verdict verdict--ok">
       Норматив выполнен: в каждый час 95&nbsp;% клиентов ждут не дольше
       {{ scenario.wait_limit|num }} мин (худший час — {{ worst|wait(scenario.wait_limit) }} мин).
+      {% if run.near_limit() %}
+        {% if plan and not plan.shortage %}
+          Запас до норматива меньше погрешности моделирования
+          (±&nbsp;{{ run.worst_hour_ci|num }} мин); подбор проверял это
+          расписание и на второй, независимой выборке клиентов — норматив
+          выполнен и там.
+        {% else %}
+          Запас до норматива меньше погрешности моделирования
+          (±&nbsp;{{ run.worst_hour_ci|num }} мин): на другой выборке
+          клиентов норматив может оказаться нарушен.
+        {% endif %}
+      {% endif %}
     </div>
   {% else %}
     <div class="verdict verdict--bad">
       Норматив нарушен: в худший час 95&nbsp;% клиентов ждут до
       {{ worst|wait(scenario.wait_limit) }} мин при нормативе {{ scenario.wait_limit|num }} мин.
+      {% if run.near_limit() %}
+        Превышение меньше погрешности моделирования
+        (±&nbsp;{{ run.worst_hour_ci|num }} мин) — результат на границе
+        норматива.
+      {% endif %}
       {% if not (plan and plan.shortage) %}Нажмите «Подобрать расписание».{% endif %}
     </div>
   {% endif %}
@@ -61,9 +79,10 @@
 
   <div class="cards">
     <div class="card"><span class="card__value">{{ run.customers_per_day|num(0) }}</span>клиентов в день</div>
-    <div class="card"><span class="card__value">{{ run.mean_wait|num }} мин</span>среднее ожидание</div>
-    <div class="card"><span class="card__value">{{ run.p95_wait|num }} мин</span>95&nbsp;% ждут не дольше (за день)</div>
-    <div class="card"><span class="card__value">{{ (run.p_wait * 100)|num(0) }}&nbsp;%</span>клиентов стояли в очереди</div>
+    {% set ci = run.ci %}
+    <div class="card"><span class="card__value">{{ run.mean_wait|num }} мин {{ error_margin(ci.mean_wait) }}</span>среднее ожидание</div>
+    <div class="card"><span class="card__value">{{ run.p95_wait|num }} мин {{ error_margin(ci.p95_wait) }}</span>95&nbsp;% ждут не дольше (за день)</div>
+    <div class="card"><span class="card__value">{{ (run.p_wait * 100)|num(0) }}&nbsp;% {{ error_margin(ci.p_wait, 100, 0) }}</span>клиентов стояли в очереди</div>
     {% if scenario.shift_length > 1 %}
       <div class="card"><span class="card__value">{{ scenario.staff_count }}</span>сотрудников выходят на смены</div>
     {% else %}
@@ -161,7 +180,7 @@
             <td class="num">{{ scenario.windows[loop.index0] }}</td>
             {% if show_staff %}<td class="num">{{ on_shift[loop.index0] }}</td>{% endif %}
             <td class="num">{{ hour.mean_wait|num }}</td>
-            <td class="num {{ 'bad' if hour.p95_wait > scenario.wait_limit else 'good' }}">{{ hour.p95_wait|wait(scenario.wait_limit) }}</td>
+            <td class="num nowrap {{ 'bad' if hour.p95_wait > scenario.wait_limit else 'good' }}">{{ hour.p95_wait|wait(scenario.wait_limit) }} {{ error_margin((ci.hourly_p95 or [])[loop.index0]) }}</td>
           </tr>
         {% endfor %}
       </tbody>
@@ -174,6 +193,35 @@
   {% if images.histogram %}
     <img class="chart" src="data:image/svg+xml;base64,{{ images.histogram }}" alt="Распределение ожидания">
   {% endif %}
+
+  <details class="method">
+    <summary>Как получены эти цифры</summary>
+    <p><strong>Модель.</strong> Клиенты приходят случайно и независимо друг
+      от друга (пуассоновский поток) с заданной интенсивностью в каждый час.
+      Время обслуживания тоже случайное (экспоненциальное распределение,
+      в среднем {{ scenario.mean_service|num }} мин). Очередь одна общая:
+      клиента вызывает первое освободившееся окно. Пришедших до закрытия
+      дослуживают после него.</p>
+    <p><strong>Объём опыта.</strong> Имитировано рабочих дней:
+      {{ scenario.days }}, клиентов в них:
+      {{ (run.customers_per_day * scenario.days)|num(0) }}. Для всех сценариев используется один и тот же набор
+      клиентов (метод общих случайных чисел), поэтому разница между
+      сценариями — следствие расписания, а не случайности.</p>
+    {% if ci %}
+      <p><strong>Погрешность.</strong> Значение «±» — половина 95&nbsp;%
+        доверительного интервала: интервал, построенный таким способом,
+        накрывает значение показателя при неограниченно долгой имитации
+        примерно в 95&nbsp;% опытов (это проверено, см. ниже).
+        Интервал построен методом независимых повторений: каждый день
+        начинается с пустого зала, дни разбиты на {{ ci.groups }} групп,
+        показатель посчитан по каждой группе отдельно, а по их разбросу
+        с помощью распределения Стьюдента найдена ширина интервала.</p>
+    {% endif %}
+    <p><strong>Проверка модели.</strong> При постоянном потоке результаты
+      имитации совпадают с формулой Эрланга C для системы M/M/c в пределах
+      погрешности, а интервалы выше накрывают точное значение примерно
+      в 95&nbsp;% опытов — это проверяет скрипт <code>validate.py</code>.</p>
+  </details>
 {% else %}
   <p class="muted">Результатов пока нет: откройте «Изменить» и сохраните сценарий.</p>
 {% endif %}
