@@ -43,6 +43,7 @@ BUSY_MESSAGE = ("Сервер сейчас подбирает расписани
                 "пользователя. Попробуйте через минуту.")
 # Сколько сценариев можно сравнить сразу: график растёт с каждым.
 MAX_COMPARE = 12
+PLAN_SUFFIX = " (подобранное расписание)"
 
 DEMO_SCENARIO = {
     "name": "Демо: МФЦ с обеденным спадом",
@@ -352,6 +353,17 @@ def optimize(scenario_id: int):
     if not ActionForm().validate_on_submit():
         abort(400)
     live = "text/event-stream" in request.headers.get("Accept", "")
+    if source.plan_source:
+        # Подбор зависит только от потока, обслуживания, норматива и
+        # помещения -- не от текущих окон, поэтому для неизменённого
+        # подобранного расписания он дал бы точную копию.
+        message = ("Это расписание уже подобрано. Чтобы подобрать заново, "
+                   "измените параметры сценария.")
+        if live:
+            return (message, 409,
+                    {"Content-Type": "text/plain; charset=utf-8"})
+        flash(message, "warning")
+        return redirect(url_for("main.detail", scenario_id=source.id))
     if source.latest is None:
         # Подбор сравнивает с результатами исходного сценария.
         message = ("Сначала рассчитайте сценарий: откройте «Изменить» "
@@ -409,7 +421,10 @@ def save_plan(source: Scenario, plan, elapsed: float) -> Scenario:
                          "arrivals": source.arrivals,
                          "windows": plan.windows,
                          "days": days})
-    result.name = f"{source.name[:70]} (подобранное расписание)"
+    # Если подбирают для изменённого подобранного расписания, суффикс
+    # не должен повторяться: «… (подобранное расписание) (подобранное …)».
+    base_name = source.name.removesuffix(PLAN_SUFFIX)
+    result.name = f"{base_name[:70]}{PLAN_SUFFIX}"
     result.description = (
         f"Подобрано автоматически для сценария «{source.name}» "
         f"и проверено на второй, независимой выборке клиентов.")[:500]
@@ -634,10 +649,13 @@ def compare():
         chosen_ids = {s.id for s in chosen}
     image = None
     if chosen:
+        limits = {s.wait_limit for s in chosen}
         image = charts.compare_chart(
             [s.name for s in chosen],
             [s.latest.worst_hourly_p95 for s in chosen],
-            [s.latest.cost_per_day for s in chosen])
+            [s.latest.cost_per_day for s in chosen],
+            [s.latest.worst_hour_ci for s in chosen],
+            limits.pop() if len(limits) == 1 else None)
     return render_template("compare.html", scenarios=scenarios,
                            chosen=chosen, chosen_ids=chosen_ids,
                            image=image, too_many=too_many,

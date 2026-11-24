@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_macros.html" import error_margin %}
 {% block title %}Сравнение{% endblock %}
 
 {% block content %}
@@ -20,7 +21,7 @@
       сразу — показаны первые {{ max_compare }} из отмеченных.</p>
   {% endif %}
   {% if image %}
-    <img class="chart" src="data:image/svg+xml;base64,{{ image }}" alt="Сравнение сценариев">
+    <div class="chart-wrap"><img class="chart" src="data:image/svg+xml;base64,{{ image }}" alt="Сравнение сценариев"></div>
     <div class="table-wrap">
       <table class="table">
         <thead>
@@ -37,14 +38,19 @@
             <tr>
               <td><a href="{{ url_for('main.detail', scenario_id=s.id) }}">{{ s.name }}</a></td>
               <td class="num">{{ s.latest.paid_hours|num }}</td>
-              <td class="num {{ 'good' if s.latest.meets_limit() else 'bad' }}">{{ s.latest.worst_hourly_p95|wait(s.wait_limit) }}</td>
-              <td class="num">{{ s.latest.mean_wait|num }}</td>
+              <td class="num nowrap {{ 'good' if s.latest.meets_limit() else 'bad' }}">{{ s.latest.worst_hourly_p95|wait(s.wait_limit) }} {{ error_margin(s.latest.worst_hour_ci) }}</td>
+              <td class="num nowrap">{{ s.latest.mean_wait|num }} {{ error_margin(s.latest.ci.mean_wait) }}</td>
               <td class="num">{{ s.latest.cost_per_day|num(0) }}</td>
             </tr>
           {% endfor %}
         </tbody>
       </table>
     </div>
+    <p class="muted compare-note">«±» — погрешность моделирования (половина
+      95&nbsp;% доверительного интервала). Все сценарии считаются на одних
+      и тех же случайных числах (метод общих случайных чисел): при
+      одинаковом потоке клиентов разница между сценариями вызвана
+      расписанием, а не тем, что одному достались «неудачные» клиенты.</p>
   {% elif chosen_ids %}
     <p class="muted">У выбранных сценариев нет результатов.</p>
   {% else %}
