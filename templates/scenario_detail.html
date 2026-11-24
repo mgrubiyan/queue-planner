@@ -1,10 +1,11 @@
 {% extends "base.html" %}
-{% from "_macros.html" import error_margin %}
+{% from "_macros.html" import error_margin, day_table %}
 {% block title %}{{ scenario.name }}{% endblock %}
 
 {% block content %}
 <div class="page-head">
   <div>
+    <a class="back" href="{{ url_for('main.scenario_list') }}">← Сценарии</a>
     <h1>{{ scenario.name }}</h1>
     {% if scenario.description %}<p class="muted">{{ scenario.description }}</p>{% endif %}
   </div>
@@ -33,7 +34,7 @@
 
 {% set plan = scenario.plan_source %}
 {% if plan and plan.shortage %}
-  <div class="verdict verdict--bad">{{ plan.shortage }}</div>
+  <div class="verdict verdict--bad verdict--note">{{ plan.shortage }}</div>
 {% endif %}
 {% if plan and plan.days and plan.days < plan.source_days %}
   <div class="flash flash--warning">
@@ -45,45 +46,81 @@
 
 {% if run %}
   {% set details = run.details %}
+  {% set ci = run.ci %}
+  {% set limit = scenario.wait_limit %}
   {% set worst = run.worst_hourly_p95 %}
-  {% if run.meets_limit() %}
-    <div class="verdict verdict--ok">
-      Норматив выполнен: в каждый час 95&nbsp;% клиентов ждут не дольше
-      {{ scenario.wait_limit|num }} мин (худший час — {{ worst|wait(scenario.wait_limit) }} мин).
-      {% if run.near_limit() %}
-        {% if plan and not plan.shortage %}
-          Запас до норматива меньше погрешности моделирования
-          (±&nbsp;{{ run.worst_hour_ci|num }} мин); подбор проверял это
-          расписание и на второй, независимой выборке клиентов — норматив
-          выполнен и там.
+  {% set p95s = details.hourly|map(attribute='p95_wait')|list %}
+  {% set worst_i = p95s.index(p95s|max) if p95s else none %}
+  {% set ok = run.meets_limit() %}
+  {# Шкала: худший час и норматив в одном масштабе, с запасом справа #}
+  {% set scale = ([worst, limit]|max * 1.25) or 1 %}
+  {% set value_pos = (100 * worst / scale)|round(1) %}
+  {% set limit_pos = (100 * limit / scale)|round(1) %}
+  <section class="verdict verdict--main verdict--{{ 'ok' if ok else 'bad' }}" aria-label="Итог по нормативу">
+    <div>
+      <p class="verdict__status">
+        {% if ok %}
+          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#1f5fad"/><path d="M7 12.5l3.2 3.2L17 9" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Норматив выполнен
         {% else %}
-          Запас до норматива меньше погрешности моделирования
-          (±&nbsp;{{ run.worst_hour_ci|num }} мин): на другой выборке
-          клиентов норматив может оказаться нарушен.
+          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#e8661c"/><path d="M12 6.5v7M12 17.2v.3" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/></svg>
+          Норматив нарушен
         {% endif %}
-      {% endif %}
+      </p>
+      <p class="verdict__value">
+        <strong>{{ worst|wait(limit) }}&nbsp;мин</strong>
+        <span>95&nbsp;% ждут не дольше в худший час{% if worst_i is not none %} ({{ scenario.hour_labels[worst_i] }}){% endif %}</span>
+      </p>
+      <p class="verdict__text">
+        {% if ok %}
+          В каждый час 95&nbsp;% клиентов ждут не дольше норматива
+          {{ limit|num }} мин.
+          {% if run.near_limit() %}
+            {% if plan and not plan.shortage %}
+              Запас до норматива меньше погрешности моделирования
+              (±&nbsp;{{ run.worst_hour_ci|num }} мин); подбор проверял это
+              расписание и на второй, независимой выборке клиентов — норматив
+              выполнен и там.
+            {% else %}
+              Запас до норматива меньше погрешности моделирования
+              (±&nbsp;{{ run.worst_hour_ci|num }} мин): на другой выборке
+              клиентов норматив может оказаться нарушен.
+            {% endif %}
+          {% endif %}
+        {% else %}
+          В худший час 95&nbsp;% клиентов ждут до {{ worst|wait(limit) }} мин
+          при нормативе {{ limit|num }} мин.
+          {% if run.near_limit() %}
+            Превышение меньше погрешности моделирования
+            (±&nbsp;{{ run.worst_hour_ci|num }} мин) — результат на границе
+            норматива.
+          {% endif %}
+          {% if not (plan and plan.shortage) %}Нажмите «Подобрать расписание».{% endif %}
+        {% endif %}
+      </p>
     </div>
-  {% else %}
-    <div class="verdict verdict--bad">
-      Норматив нарушен: в худший час 95&nbsp;% клиентов ждут до
-      {{ worst|wait(scenario.wait_limit) }} мин при нормативе {{ scenario.wait_limit|num }} мин.
-      {% if run.near_limit() %}
-        Превышение меньше погрешности моделирования
-        (±&nbsp;{{ run.worst_hour_ci|num }} мин) — результат на границе
-        норматива.
-      {% endif %}
-      {% if not (plan and plan.shortage) %}Нажмите «Подобрать расписание».{% endif %}
+    <div class="gauge" aria-hidden="true">
+      <div class="gauge__scale">
+        <span class="gauge__value-label" style="left: {{ value_pos }}%; transform: translateX(-{{ value_pos }}%)">худший час: {{ worst|wait(limit) }}</span>
+      </div>
+      <div class="gauge__track">
+        <div class="gauge__fill" style="width: {{ value_pos }}%"></div>
+        <div class="gauge__limit" style="left: {{ limit_pos }}%"></div>
+      </div>
+      <div class="gauge__scale">
+        <span style="left: 0">0</span>
+        <span class="gauge__limit-label" style="left: {{ limit_pos }}%; transform: translateX(-{{ limit_pos }}%)">норматив {{ limit|num }}</span>
+      </div>
     </div>
-  {% endif %}
+  </section>
   {% if run.unserved_per_day > 0 %}
-    <div class="verdict verdict--bad">
+    <div class="verdict verdict--bad verdict--note">
       В среднем {{ run.unserved_per_day|num }} клиента в день остаются необслуженными.
     </div>
   {% endif %}
 
   <div class="cards">
     <div class="card"><span class="card__value">{{ run.customers_per_day|num(0) }}</span>клиентов в день</div>
-    {% set ci = run.ci %}
     <div class="card"><span class="card__value">{{ run.mean_wait|num }} мин {{ error_margin(ci.mean_wait) }}</span>среднее ожидание</div>
     <div class="card"><span class="card__value">{{ run.p95_wait|num }} мин {{ error_margin(ci.p95_wait) }}</span>95&nbsp;% ждут не дольше (за день)</div>
     <div class="card"><span class="card__value">{{ (run.p_wait * 100)|num(0) }}&nbsp;% {{ error_margin(ci.p_wait, 100, 0) }}</span>клиентов стояли в очереди</div>
@@ -127,7 +164,7 @@
             <tr>
               <td class="nowrap">{{ row.label }}</td>
               <td class="num nowrap">{{ row.before }} → {% if row.after != row.before %}<strong>{{ row.after }}</strong>{% else %}{{ row.after }}{% endif %}</td>
-              <td class="num nowrap"><span class="{{ 'bad' if row.p95_before > scenario.wait_limit else '' }}">{{ row.p95_before|wait(scenario.wait_limit) }}</span> → <span class="{{ 'bad' if row.p95_after > scenario.wait_limit else 'good' }}">{{ row.p95_after|wait(scenario.wait_limit) }}</span></td>
+              <td class="num nowrap"><span class="{{ 'bad' if row.p95_before > limit else '' }}">{{ row.p95_before|wait(limit) }}</span> → <span class="{{ 'bad' if row.p95_after > limit else 'good' }}">{{ row.p95_after|wait(limit) }}</span></td>
               <td class="muted">{{ row.reason }}</td>
             </tr>
           {% endfor %}
@@ -136,60 +173,62 @@
     </div>
   {% endif %}
 
-  <h2>Сотрудники</h2>
-  <dl class="params">
-    {% if scenario.shift_length > 1 %}
-      <dt>Смены по {{ scenario.shift_length }}&nbsp;ч</dt>
-      <dd>{% for count, period in scenario.shifts %}{{ count }}&nbsp;чел. {{ period }}{% if not loop.last %}; {% endif %}{% endfor %}</dd>
-    {% else %}
-      <dt>Почасовой график</dt>
-      <dd>оплачивается каждый час работы окна</dd>
-    {% endif %}
-    <dt>Оплачено по расписанию</dt>
-    <dd>
-      {{ scenario.paid_hours }}&nbsp;ч
-      {% if scenario.paid_hours > scenario.window_hours %}— окна открыты
-        {{ scenario.window_hours }}&nbsp;ч, ещё {{ scenario.paid_hours - scenario.window_hours }}&nbsp;ч
-        сотрудники на смене без окна{% endif %}
-    </dd>
-    <dt>Сверхурочно</dt>
-    <dd>
-      {% if run.overtime_hours >= 0.05 %}{{ run.overtime_hours|num }}&nbsp;ч: после закрытия
-        окна последнего часа дослуживают очередь (в среднем {{ run.overtime|num }}&nbsp;мин)
-      {% else %}нет: к закрытию очередь успевает разойтись{% endif %}
-    </dd>
-  </dl>
-
   <h2>По часам</h2>
-  {# Столбец «На смене» нужен, только если где-то сотрудников больше, чем окон #}
+  {# Строка «На смене» нужна, только если где-то сотрудников больше, чем окон #}
   {% set on_shift = scenario.staff_on_shift %}
-  {% set show_staff = on_shift != scenario.windows %}
-  <div class="table-wrap">
-    <table class="table">
-      <thead>
-        <tr>
-          <th>Час</th>
-          <th class="num">Клиентов (в среднем)</th>
-          <th class="num">Окон</th>
-          {% if show_staff %}<th class="num">На смене</th>{% endif %}
-          <th class="num">Среднее ожидание, мин</th>
-          <th class="num">95&nbsp;% ждут ≤, мин</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for hour in details.hourly %}
-          <tr>
-            <td>{{ scenario.hour_labels[loop.index0] }}</td>
-            <td class="num">{{ hour.customers|num }}</td>
-            <td class="num">{{ scenario.windows[loop.index0] }}</td>
-            {% if show_staff %}<td class="num">{{ on_shift[loop.index0] }}</td>{% endif %}
-            <td class="num">{{ hour.mean_wait|num }}</td>
-            <td class="num nowrap {{ 'bad' if hour.p95_wait > scenario.wait_limit else 'good' }}">{{ hour.p95_wait|wait(scenario.wait_limit) }} {{ error_margin((ci.hourly_p95 or [])[loop.index0]) }}</td>
-          </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
+  {{ day_table(range(scenario.open_hour, scenario.close_hour), scenario.windows,
+               scenario.max_windows, p95s, limit,
+               customers=details.hourly|map(attribute='customers')|list,
+               staff=on_shift if on_shift != scenario.windows else none,
+               mean=details.hourly|map(attribute='mean_wait')|list,
+               cis=ci.hourly_p95 if ci else none) }}
+  <p class="day-note">Клетки — места в зале, закрашены открытые окна. Синим —
+    часы, где 95&nbsp;% клиентов ждут не дольше норматива, оранжевым — дольше.</p>
+
+  <h2>Сотрудники</h2>
+  <section class="panel staff" aria-label="Сотрудники">
+    {% if scenario.shift_length > 1 %}
+      {% set length = scenario.shift_length %}
+      {# Смены на шкале дня; то же самое текстом -- в списке ниже #}
+      <div class="gantt-wrap" aria-hidden="true">
+        <div class="gantt" style="--hours: {{ scenario.hours }}">
+          <span></span>
+          {% for hour in range(scenario.open_hour, scenario.close_hour) %}
+            <span class="gantt__tick">{{ '%02d' % hour }}</span>
+          {% endfor %}
+          {% for count in scenario.shift_starts %}
+            {% if count %}
+              {% set start = scenario.open_hour + loop.index0 %}
+              <span class="gantt__label">{{ count }}&nbsp;чел.</span>
+              <span class="gantt__bar" style="grid-column: {{ loop.index0 + 2 }} / span {{ length }}">{{ '%02d:00–%02d:00' % (start, start + length) }}</span>
+            {% endif %}
+          {% endfor %}
+        </div>
+      </div>
+    {% endif %}
+    <dl class="params">
+      {% if scenario.shift_length > 1 %}
+        <dt>Смены по {{ scenario.shift_length }}&nbsp;ч</dt>
+        <dd>{% for count, period in scenario.shifts %}{{ count }}&nbsp;чел. {{ period }}{% if not loop.last %}; {% endif %}{% endfor %}</dd>
+      {% else %}
+        <dt>Почасовой график</dt>
+        <dd>оплачивается каждый час работы окна</dd>
+      {% endif %}
+      <dt>Оплачено по расписанию</dt>
+      <dd>
+        {{ scenario.paid_hours }}&nbsp;ч
+        {% if scenario.paid_hours > scenario.window_hours %}— окна открыты
+          {{ scenario.window_hours }}&nbsp;ч, ещё {{ scenario.paid_hours - scenario.window_hours }}&nbsp;ч
+          сотрудники на смене без окна{% endif %}
+      </dd>
+      <dt>Сверхурочно</dt>
+      <dd>
+        {% if run.overtime_hours >= 0.05 %}{{ run.overtime_hours|num }}&nbsp;ч: после закрытия
+          окна последнего часа дослуживают очередь (в среднем {{ run.overtime|num }}&nbsp;мин)
+        {% else %}нет: к закрытию очередь успевает разойтись{% endif %}
+      </dd>
+    </dl>
+  </section>
 
   <h2>Графики</h2>
   <div class="chart-wrap"><img class="chart" src="data:image/svg+xml;base64,{{ images.hourly }}" alt="Ожидание по часам"></div>
