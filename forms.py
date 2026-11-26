@@ -2,8 +2,8 @@
 import re
 
 from flask_wtf import FlaskForm
-from wtforms import (FloatField, IntegerField, SelectField, StringField,
-                     SubmitField, TextAreaField)
+from wtforms import (FloatField, IntegerField, SelectChoice, SelectField,
+                     StringField, SubmitField, TextAreaField)
 from wtforms.validators import (DataRequired, InputRequired, Length,
                                 NumberRange, Optional, ValidationError)
 
@@ -13,9 +13,9 @@ MAX_HOURS = 14       # максимальная длительность раб�
 MAX_ARRIVALS = 200   # максимум клиентов в час (ограничивает время расчёта)
 # Варианты разброса времени обслуживания: коэффициент вариации и подпись
 SERVICE_SPREADS = [
-    (1.0, "Большой — экспоненциальное распределение (M/M/c)"),
-    (0.5, "Умеренный — гамма-распределение, вариация 0,5"),
-    (0.0, "Нет — каждый клиент ровно среднее время"),
+    SelectChoice(1.0, "Большой — экспоненциальное распределение (M/M/c)"),
+    SelectChoice(0.5, "Умеренный — гамма-распределение, вариация 0,5"),
+    SelectChoice(0.0, "Нет — каждый клиент ровно среднее время"),
 ]
 
 
