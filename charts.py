@@ -52,8 +52,12 @@ def tick_labels(starts: list) -> list:
     """Подписи оси по началу интервалов (минуты от полуночи): «9:00»,
     «9:30». Если интервалов много, подписаны только целые часы."""
     crowded = len(starts) > 16
-    return ["" if crowded and m % 60 else f"{m // 60}:{m % 60:02d}"
-            for m in starts]
+    # Каждый час от первого целого часа; если день идёт со сдвигом
+    # (8:15, 8:45, ...) -- от открытия
+    anchor = next((m for m in starts if m % 60 == 0),
+                  starts[0] if starts else 0)
+    return ["" if crowded and (m - anchor) % 60
+            else f"{m // 60}:{m % 60:02d}" for m in starts]
 
 
 def hourly_chart(hourly: list, starts: list, limit: float,
@@ -210,7 +214,7 @@ def compare_chart(names: list, p95: list, costs: list,
     for label in left.get_yticklabels():
         label.set_parse_math(False)
     left.invert_yaxis()
-    left.set_xlabel("худший час: 95 % ждут не дольше, мин")
+    left.set_xlabel("худший интервал: 95 % ждут не дольше, мин")
     left.grid(axis="x", alpha=0.3)
     right.barh(list(y), costs, height=0.6, color=MEAN_COLOR)
     right.set_yticks(list(y), [""] * len(names))

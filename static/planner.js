@@ -255,11 +255,17 @@
       return `Проверяю ${sum} на второй, независимой выборке клиентов.`;
     }
 
+    // Окно-часы: целые без «,0», дробные -- до четверти часа
+    function hoursText(total) {
+      return Number.isInteger(total) ? String(total)
+        : total.toLocaleString("ru-RU", { maximumFractionDigits: 2 });
+    }
+
     // «24 окно-часа», «24,5 окно-часа»: сумма окон по интервалам в часах
     function windowHours(windows) {
       const total = windows.reduce((a, b) => a + b, 0) * slot / 60;
       const forms = Number.isInteger(total) ? plural(total, HOUR_FORMS) : HOUR_FORMS[1];
-      return `${format(total)} ${forms}`;
+      return `${hoursText(total)} ${forms}`;
     }
 
     function setStep(step) {
@@ -309,7 +315,7 @@
         }
         column.root.title = title;
       });
-      ui.hours.textContent = format(windows.reduce((a, b) => a + b, 0) * slot / 60);
+      ui.hours.textContent = hoursText(windows.reduce((a, b) => a + b, 0) * slot / 60);
       if (p95) {
         const worst = Math.max(...p95);
         ui.worst.textContent = `${format(worst)} мин`;
