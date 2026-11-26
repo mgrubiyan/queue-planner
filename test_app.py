@@ -14,6 +14,7 @@ def create_app(config):
     проверки логики точность не нужна, а тесты идут в разы быстрее."""
     return app_module.create_app({"SIM_DAYS": 20, **config})
 
+
 VALID = {
     "name": "Тестовый пункт",
     "description": "",
@@ -700,7 +701,9 @@ class AppTest(unittest.TestCase):
         app = create_app({"TESTING": True, "PROPAGATE_EXCEPTIONS": False,
                           "SQLALCHEMY_DATABASE_URI": "sqlite://"})
         app.add_url_rule("/boom", "boom", lambda: 1 / 0)
-        page = app.test_client().get("/boom")
+        # Ошибка уходит в журнал сервера (а не только на страницу)
+        with self.assertLogs(app.logger, "ERROR"):
+            page = app.test_client().get("/boom")
         self.assertEqual(page.status_code, 500)
         self.assertIn("На сервере произошла ошибка",
                       page.get_data(as_text=True))
@@ -920,11 +923,21 @@ class UpgradeSchemaTest(unittest.TestCase):
         # а не всплывать потом при каждом сохранении.
         from unittest import mock
 
+        from flask import appcontext_pushed
         from sqlalchemy.exc import OperationalError
         bad = {"broken": "INTEGER NOT NULL"}  # без DEFAULT SQLite откажет
-        with mock.patch.dict("models.NEW_SCENARIO_COLUMNS", bad), \
+        # create_app падает и приложение не возвращает -- запоминаем его,
+        # чтобы закрыть соединения с базой
+        apps = []
+
+        def remember(app, **_):
+            apps.append(app)
+        with appcontext_pushed.connected_to(remember), \
+                mock.patch.dict("models.NEW_SCENARIO_COLUMNS", bad), \
                 self.assertRaises(OperationalError):
             self.make_app()
+        with apps[0].app_context():
+            db.engine.dispose()
 
 
 class StaleSourceTest(unittest.TestCase):
