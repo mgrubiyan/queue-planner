@@ -83,7 +83,6 @@ class SimulationTest(unittest.TestCase):
                          sorted(t for t, _ in b.customers))
 
 
-
 class ServiceSpreadTest(unittest.TestCase):
     """Разброс времени обслуживания (коэффициент вариации cv)."""
 
