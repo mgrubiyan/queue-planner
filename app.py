@@ -198,8 +198,10 @@ def format_number(value, digits: int = 1) -> str:
 
 
 def format_hours(value) -> str:
-    """Часы без лишнего нуля: 4 -> '4', 2.5 -> '2,5'."""
-    return format_number(value).removesuffix(",0")
+    """Часы без лишних нулей: 4 -> '4', 2.5 -> '2,5', 2.25 -> '2,25'
+    (при шаге 15 мин часы кратны четверти)."""
+    text = format_number(value, 2)
+    return text.removesuffix("0").removesuffix(",0")
 
 
 def format_wait(value, limit) -> str:
@@ -345,7 +347,13 @@ def planning_days(scenario: Scenario) -> int:
     результат совпадал с тем, что проверял подбор.
     """
     per_day = max(1, sum(scenario.arrivals))
-    budget = current_app.config["PLAN_MAX_CUSTOMERS"] // per_day
+    # Подбор проверяет расписание примерно столько раз, сколько в дне
+    # интервалов: при шаге 15 мин -- вчетверо чаще, чем по часам. Бюджет
+    # одной проверки делится так, чтобы весь подбор шёл не дольше, чем
+    # для самого длинного дня по часам (MAX_HOURS интервалов).
+    slots = max(MAX_HOURS, scenario.hours)
+    budget = (current_app.config["PLAN_MAX_CUSTOMERS"] * MAX_HOURS
+              // (per_day * slots))
     return min(current_app.config["SIM_DAYS"], max(10, budget))
 
 
