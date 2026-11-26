@@ -187,9 +187,16 @@ class Scenario(db.Model):
     def ticks(self) -> list:
         """Короткие подписи для узких шкал: «9», «10». При шаге меньше
         часа подписаны только целые часы, иначе подписи не помещаются."""
-        return [str(m // 60) if m % 60 == 0
-                else (f"{m // 60}:{m % 60:02d}" if self.hourly else "")
-                for m in self.slot_starts]
+        starts = self.slot_starts
+        marks = set(starts)
+        if not self.hourly:
+            # Каждый час от первого целого часа, а если ни один интервал
+            # не начинается в начале часа (открытие в 8:15, шаг 30 мин) --
+            # каждый час от открытия: «8:15», «9:15»
+            anchor = next((m for m in starts if m % 60 == 0), starts[0])
+            marks = {m for m in starts if (m - anchor) % 60 == 0}
+        return [("" if m not in marks else str(m // 60) if m % 60 == 0
+                 else f"{m // 60}:{m % 60:02d}") for m in starts]
 
     @property
     def exponential_service(self) -> bool:

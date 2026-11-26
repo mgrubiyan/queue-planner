@@ -39,6 +39,20 @@ class SlotCoreTest(unittest.TestCase):
                                   open_minute=30),
                          [(1, "08:30–09:30")])
 
+    def test_hours_keep_quarters(self):
+        from app import format_hours
+        self.assertEqual([format_hours(v) for v in (4, 2.5, 2.25, 7.75)],
+                         ["4", "2,5", "2,25", "7,75"])
+
+    def test_ticks_when_no_interval_starts_on_the_hour(self):
+        # Открытие в 8:15, шаг 30 мин: ни один интервал не начинается
+        # в начале часа -- подписи идут каждый час от открытия
+        from charts import tick_labels
+        s = Scenario(open_hour=8, open_minute=15, slot_minutes=30,
+                     arrivals=[1] * 20, windows=[1] * 20)
+        self.assertEqual(s.ticks[:4], ["8:15", "", "9:15", ""])
+        self.assertEqual(tick_labels(s.slot_starts)[:3], ["8:15", "", "9:15"])
+
     def test_same_day_in_half_hours(self):
         # Тот же поток, записанный по получасам: столько же клиентов
         # и оплаченных часов
@@ -157,6 +171,22 @@ class SlotAppTest(unittest.TestCase):
             start, end = int(h1) * 60 + int(m1), int(h2) * 60 + int(m2)
             self.assertEqual(end - start, 120)
             self.assertTrue(510 <= start and end <= 690)
+
+    def test_planning_budget_scales_with_slots(self):
+        # Подбор проверяет расписание примерно столько раз, сколько
+        # интервалов: при 56 интервалах дней меньше, по часам -- как было
+        from app import planning_days
+        self.app.config["SIM_DAYS"] = 200
+        with self.app.app_context():
+            hourly = Scenario(open_hour=7, arrivals=[200] * 14,
+                              windows=[1] * 14)
+            quarter = Scenario(open_hour=7, slot_minutes=15,
+                               arrivals=[50] * 56, windows=[1] * 56)
+            half = Scenario(open_hour=9, slot_minutes=30,
+                            arrivals=[10] * 16, windows=[1] * 16)
+            self.assertEqual(planning_days(hourly), 21)    # 60 000 // 2800
+            self.assertEqual(planning_days(quarter), 10)   # не меньше 10
+            self.assertEqual(planning_days(half), 200)
 
     def test_hourly_scenario_texts_unchanged(self):
         scenario_id = self.create(**{k: VALID[k] for k in

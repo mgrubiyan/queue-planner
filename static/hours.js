@@ -442,8 +442,14 @@
     const before = slotMin;
     if (next === before) return;
     slotMin = next;
-    // В режиме «Ввести списком» списки ведёт пользователь
-    if (!active || !raw.hidden) return;
+    // В режиме «Ввести списком» списки ведёт пользователь: они не
+    // пересчитываются, и об этом надо сказать -- числа теперь значат другое
+    if (!raw.hidden) {
+      say(`Шаг ${next} мин: списки не пересчитаны — каждое число теперь ` +
+          `относится к интервалу ${next} мин.`);
+      return;
+    }
+    if (!active) return;
     if (next < before) {
       const f = before / next;
       arrivals = arrivals.flatMap((c) => split(c, f));
@@ -466,6 +472,11 @@
           (longer ? " День удлинился до границы нового интервала." : ""));
     }
     build();
+    const start = startMinute();
+    if (start !== null && start + arrivals.length * slotMin > 24 * 60) {
+      say(`${status.textContent} День заходит за полночь: передвиньте ` +
+          "открытие или закрытие.");
+    }
   });
 
   serviceField.addEventListener("input", refresh);
