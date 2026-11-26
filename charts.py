@@ -48,11 +48,20 @@ def _to_base64(fig: Figure) -> str:
     return base64.b64encode(buffer.getvalue()).decode("ascii")
 
 
-def hourly_chart(hourly: list, open_hour: int, limit: float,
-                 errors: list | None = None) -> str:
-    """Среднее и 95-й процентиль ожидания по часам + линия норматива.
+def tick_labels(starts: list) -> list:
+    """Подписи оси по началу интервалов (минуты от полуночи): «9:00»,
+    «9:30». Если интервалов много, подписаны только целые часы."""
+    crowded = len(starts) > 16
+    return ["" if crowded and m % 60 else f"{m // 60}:{m % 60:02d}"
+            for m in starts]
 
-    errors -- погрешность процентиля по часам (services.confidence):
+
+def hourly_chart(hourly: list, starts: list, limit: float,
+                 errors: list | None = None, by_hour: bool = True) -> str:
+    """Среднее и 95-й процентиль ожидания по интервалам + линия норматива.
+
+    starts -- начало каждого интервала, минуты от полуночи;
+    errors -- погрешность процентиля по интервалам (services.confidence):
     рисуется «усами» на столбцах процентиля.
     """
     fig = Figure(figsize=(10, 3.8))
@@ -74,9 +83,10 @@ def hourly_chart(hourly: list, open_hour: int, limit: float,
            error_kw={"ecolor": "#1d2733", "elinewidth": 1})
     ax.axhline(limit, color=LIMIT_COLOR, linestyle="--",
                label=f"норматив {limit:g} мин")
-    ax.set_xticks(list(x), [f"{open_hour + h['hour']}:00" for h in hourly])
+    ax.set_xticks(list(x), tick_labels([starts[h["hour"]] for h in hourly]))
     ax.set_ylabel("ожидание, мин")
-    ax.set_title("Ожидание в очереди по часу прихода")
+    ax.set_title("Ожидание в очереди по " +
+                 ("часу прихода" if by_hour else "интервалу прихода"))
     ax.grid(axis="y", alpha=0.3)
     # Легенда под графиком, чтобы не закрывать высокие столбцы.
     ax.legend(fontsize=8, ncol=3, loc="upper center",
@@ -97,15 +107,15 @@ def duration(minutes: float) -> str:
     return f"{minutes:.0f} мин"
 
 
-def crop_tail(queue: list, hours: int) -> tuple[list, bool]:
-    """Очередь по минутам до QUEUE_TAIL после закрытия и признак, что
-    дальше она ещё не разошлась."""
-    end = hours * 60 + QUEUE_TAIL + 1
+def crop_tail(queue: list, hours: int, slot: int = 60) -> tuple[list, bool]:
+    """Очередь по минутам до QUEUE_TAIL после закрытия (день -- hours
+    интервалов по slot мин) и признак, что дальше она ещё не разошлась."""
+    end = hours * slot + QUEUE_TAIL + 1
     return queue[:end], len(queue) > end
 
 
-def queue_chart(queue: list, open_hour: int, hours: int,
-                overtime: float = 0.0) -> str:
+def queue_chart(queue: list, open_hour: float, hours: int,
+                overtime: float = 0.0, slot: int = 60) -> str:
     """Средняя длина очереди в течение дня.
 
     overtime -- среднее время после закрытия, пока расходится очередь,
@@ -114,11 +124,12 @@ def queue_chart(queue: list, open_hour: int, hours: int,
     заголовке написано, сколько."""
     fig = Figure(figsize=(10, 3.4))
     ax = fig.subplots()
-    queue, cut = crop_tail(queue, hours)
+    queue, cut = crop_tail(queue, hours, slot)
+    # open_hour -- время открытия в часах (8.5 -- это 8:30)
     times = [open_hour + minute / 60 for minute in range(len(queue))]
     ax.plot(times, queue, color=P95_COLOR, linewidth=1.2)
     ax.fill_between(times, queue, color=P95_COLOR, alpha=0.15)
-    ax.axvline(open_hour + hours, color="grey", linestyle=":",
+    ax.axvline(open_hour + hours * slot / 60, color="grey", linestyle=":",
                label="закрытие")
     ax.set_xlabel("время суток, ч")
     ax.set_ylabel("человек в очереди")

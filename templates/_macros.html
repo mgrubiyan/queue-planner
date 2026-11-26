@@ -19,19 +19,20 @@
   </div>
 {% endmacro %}
 
-{# День по часам: часы -- столбцы, показатели -- строки.
-   hours -- часы начала (9, 10, ...), windows -- открытые окна, room -- окон в зале,
+{# День по интервалам: интервалы -- столбцы, показатели -- строки.
+   labels -- начало интервалов («09:00», «09:30», ...), windows -- открытые
+   окна, room -- окон в зале,
    p95 -- 95-й процентиль ожидания, limit -- норматив; остальные строки
    (клиенты, сотрудники на смене, среднее ожидание, погрешность) --
    по желанию. #}
-{% macro day_table(hours, windows, room, p95, limit, customers=none,
+{% macro day_table(labels, windows, room, p95, limit, customers=none,
                    staff=none, mean=none, cis=none) %}
   <div class="day-wrap">
     <table class="day">
       <thead>
         <tr>
           <th scope="col"><span class="sr-only">Показатель</span></th>
-          {% for hour in hours %}<th scope="col">{{ '%02d:00' % hour }}</th>{% endfor %}
+          {% for label in labels %}<th scope="col">{{ label }}</th>{% endfor %}
         </tr>
       </thead>
       <tbody>
@@ -91,7 +92,7 @@
              на телефоне таблица прокручивается вбок, и главное должно
              быть видно без прокрутки #}
           <th>Название</th>
-          <th class="num">Худший час: 95&nbsp;% ждут ≤, мин</th>
+          <th class="num"><abbr title="Час или интервал таблицы, если шаг меньше часа">Худший интервал</abbr>: 95&nbsp;% ждут ≤, мин</th>
           <th class="num">Норматив, мин</th>
           <th class="num">Затраты, руб./день</th>
           <th class="num">Оплачено часов работы</th>
@@ -110,8 +111,8 @@
             {% endif %}
             <td class="num">{{ s.wait_limit|num }}</td>
             <td class="num">{{ run.cost_per_day|num(0) if run else '—' }}</td>
-            <td class="num">{{ run.paid_hours|num if run else s.paid_hours }}</td>
-            <td class="nowrap">{{ '%02d:00–%02d:00' % (s.open_hour, s.close_hour) }}</td>
+            <td class="num">{{ run.paid_hours|num if run else s.paid_hours|hours }}</td>
+            <td class="nowrap">{{ s.time_range }}</td>
           </tr>
         {% endfor %}
       </tbody>

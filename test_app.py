@@ -340,7 +340,9 @@ class AppTest(unittest.TestCase):
         text = self.client.get(f"/scenarios/{scenario_id}").get_data(
             as_text=True)
         self.assertIn("Окна не справляются с потоком: 09:00–11:00", text)
-        self.assertIn("примерно на 30 чел/ч", text)
+        self.assertIn("в 09:00–10:00 приходит в среднем 60 чел/ч, а 2 окна "
+                      "(по 4,0 мин на клиента) успевают обслужить только "
+                      "около 30 чел/ч", text)
         calm = self.create()
         text = self.client.get(f"/scenarios/{calm}").get_data(as_text=True)
         self.assertNotIn("не справляются", text)
@@ -350,6 +352,14 @@ class AppTest(unittest.TestCase):
         edge = self.create(arrivals="30, 20, 20", windows="2, 2, 2")
         text = self.client.get(f"/scenarios/{edge}").get_data(as_text=True)
         self.assertIn("Окна работают на пределе: 09:00–10:00", text)
+        self.assertIn("приходит в среднем 30 чел/ч, и 2 окна (по 4,0 мин "
+                      "на клиента) обслуживают как раз 30 чел/ч", text)
+        self.assertNotIn("хватает примерно", text)
+        # Одно окно: «успевает», а не «успевают»
+        one = self.create(arrivals="15, 5, 5", windows="1, 1, 1")
+        text = self.client.get(f"/scenarios/{one}").get_data(as_text=True)
+        self.assertIn("1 окно (по 4,0 мин на клиента) обслуживает как раз "
+                      "15 чел/ч", text)
 
     def test_hour_ranges_merge_neighbours(self):
         from app import hour_ranges
@@ -891,10 +901,14 @@ class UpgradeSchemaTest(unittest.TestCase):
         columns = self.columns()
         self.assertNotIn("seed", columns)
         self.assertTrue({"max_windows", "shift_hours", "plan_source_json",
-                         "deleted_at", "service_cv"} <= columns)
+                         "deleted_at", "service_cv", "open_minute",
+                         "slot_minutes"} <= columns)
         # Старый сценарий открывается и пересчитывается с прежними
         # значениями: 30 окон в помещении и смена 1 ч.
-        self.assertEqual(client.get("/scenarios/1").status_code, 200)
+        page = client.get("/scenarios/1")
+        self.assertEqual(page.status_code, 200)
+        # Старый сценарий -- по часам, с открытием в начале часа
+        self.assertIn("09:00–11:00", page.get_data(as_text=True))
         response = client.post("/scenarios/1/edit", data=VALID)
         self.assertEqual(response.status_code, 302)
         # Новые сценарии сохраняются (seed больше не нужен).

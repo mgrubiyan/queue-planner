@@ -28,12 +28,13 @@
   <fieldset>
     <legend><span class="legend__num" aria-hidden="true">2</span>Режим работы</legend>
     {{ render_field(form.open_hour, inputmode="numeric") }}
-    {# Час закрытия -- только для редактора по часам (static/hours.js):
-       сервер получает число часов из длины списков. Без JavaScript
+    {{ render_field(form.open_minute) }}
+    {# Время закрытия -- только для редактора таблицы (static/hours.js):
+       сервер получает число интервалов из длины списков. Без JavaScript
        поле не показывается. #}
     <div class="field" data-close-field hidden>
-      <label for="close_hour">Час закрытия</label>
-      <input id="close_hour" type="number" min="1" max="24" inputmode="numeric">
+      <label for="close_hour">Время закрытия</label>
+      <input id="close_hour" type="time" step="900">
       <small class="hint">День — до {{ max_hours }}&nbsp;ч, не позже полуночи</small>
     </div>
     {{ render_field(form.max_windows, inputmode="numeric") }}
@@ -41,9 +42,10 @@
     {{ render_field(form.service_cv, wide=true) }}
   </fieldset>
   <fieldset>
-    <legend><span class="legend__num" aria-hidden="true">3</span>Поток и окна по часам</legend>
+    <legend><span class="legend__num" aria-hidden="true">3</span>Поток и окна</legend>
+    {{ render_field(form.slot_minutes, wide=true) }}
     {# Поля, которые читает сервер. С JavaScript вместо них показывается
-       таблица по часам, а списки заполняются из неё автоматически. #}
+       таблица по интервалам, а списки заполняются из неё автоматически. #}
     <div class="hours-raw" data-hours-raw>
       {{ render_field(form.arrivals, wide=true) }}
       {{ render_field(form.windows, wide=true) }}
@@ -54,8 +56,8 @@
       <div class="hours__errors" data-role="errors" role="alert"></div>
       <div class="hours__tools">
         <button class="btn btn--small" type="button" data-role="erlang">Окна по формуле Эрланга</button>
-        {# Шаблон перераспределяет тех же клиентов за день по часам #}
-        <select class="hours__preset" data-role="preset" aria-label="Форма потока: перераспределить клиентов по часам">
+        {# Шаблон перераспределяет тех же клиентов за день по интервалам #}
+        <select class="hours__preset" data-role="preset" aria-label="Форма потока: перераспределить клиентов за день">
           <option value="">Форма потока…</option>
           <option value="flat">Ровный</option>
           <option value="morning">Утренний пик</option>
@@ -75,8 +77,9 @@
         <table class="hours__table">
           <thead>
             <tr>
-              <th scope="col">Час</th>
-              <th scope="col">Клиентов в&nbsp;час</th>
+              {% set slot = form.slot() %}
+              <th scope="col" data-role="time-head">{{ 'Час' if slot == 60 else 'Интервал' }}</th>
+              <th scope="col" data-role="flow-head">{% if slot == 60 %}Клиентов в&nbsp;час{% else %}Клиентов за&nbsp;{{ slot }}&nbsp;мин{% endif %}</th>
               <th scope="col">Открыто окон</th>
               <th scope="col"><abbr title="Доля времени, когда окна заняты: поток × время обслуживания ÷ число окон">Нагрузка</abbr></th>
             </tr>
@@ -86,8 +89,8 @@
       </div>
       <p class="hours__totals" data-role="totals"></p>
       <p class="hint hours__legend">Нагрузка — доля времени, когда окна
-        заняты. С&nbsp;100&nbsp;% очередь растёт весь час и переходит в
-        следующий. «Окна по формуле Эрланга» считает каждый час отдельно,
+        заняты. С&nbsp;100&nbsp;% очередь растёт весь интервал и переходит
+        в следующий. «Окна по формуле Эрланга» считает каждую строку отдельно,
         без очереди из соседних и для экспоненциального времени
         обслуживания (при меньшем разбросе окон получится с запасом): это
         быстрый ориентир, а точное расписание после сохранения найдёт

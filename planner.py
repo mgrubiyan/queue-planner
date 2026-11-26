@@ -1,9 +1,10 @@
 """Подбор расписания окон и смен сотрудников.
 
 Задача: найти смены с наименьшим числом оплачиваемых часов, при которых
-в КАЖДЫЙ час 95 % клиентов ждут не дольше норматива. Окон в каждый час
-открыто столько, сколько сотрудников на смене, но не больше, чем окон
-в помещении. При смене длиной 1 ч смены совпадают с расписанием окон.
+в КАЖДОМ интервале (часе или его части -- шаг задаёт пользователь) 95 %
+клиентов ждут не дольше норматива. Окон в каждом интервале открыто
+столько, сколько сотрудников на смене, но не больше, чем окон
+в помещении. Ниже «час» -- это интервал при шаге 60 мин.
 
 Алгоритм (эвристика, глобальный минимум не гарантируется):
   1. Старт по формуле Эрланга: для каждого часа отдельно берётся
@@ -47,12 +48,14 @@ class Plan:
     spare: list | None = None
 
 
-def initial_schedule(arrivals_per_hour, mean_service, limit,
-                     min_windows=1, max_windows=MAX_WINDOWS) -> list:
-    """Стартовое расписание по формуле Эрланга (каждый час отдельно)."""
+def initial_schedule(arrivals, mean_service, limit,
+                     min_windows=1, max_windows=MAX_WINDOWS,
+                     slot=60) -> list:
+    """Стартовое расписание по формуле Эрланга (каждый интервал
+    отдельно). arrivals -- клиентов за интервал длиной slot мин."""
     schedule = []
-    for per_hour in arrivals_per_hour:
-        lam = per_hour / 60.0
+    for count in arrivals:
+        lam = count / slot
         windows = min_windows
         while windows < max_windows:
             stable = lam * mean_service < windows
@@ -63,15 +66,17 @@ def initial_schedule(arrivals_per_hour, mean_service, limit,
     return schedule
 
 
-def plan_schedule(arrivals_per_hour, mean_service, limit, days,
+def plan_schedule(arrivals, mean_service, limit, days,
                   max_windows=MAX_WINDOWS, shift_hours=1, min_windows=1,
-                  check=True, on_progress=None, service_cv=1.0) -> Plan:
+                  check=True, on_progress=None, service_cv=1.0,
+                  slot=60) -> Plan:
     """on_progress(state) -- необязательная функция, которой подбор
     сообщает о ходе работы (для живого индикатора на странице): номер
     шага, текущее расписание, его процентили и число расчётов. Если она
     выбросит исключение, подбор прервётся (так работает отмена)."""
-    hours = len(arrivals_per_hour)
-    length = staffing.shift_length(shift_hours, hours)
+    hours = len(arrivals)
+    length = staffing.shift_length(
+        staffing.shift_slots(shift_hours, slot), hours)
     cache = {}
 
     def windows_of(starts):
@@ -84,8 +89,8 @@ def plan_schedule(arrivals_per_hour, mean_service, limit, days,
         # Одно и то же расписание на одной выборке не симулируем дважды.
         key = (sample, tuple(windows))
         if key not in cache:
-            exp = run_days(arrivals_per_hour, list(windows), mean_service,
-                           days, sample, service_cv)
+            exp = run_days(arrivals, list(windows), mean_service,
+                           days, sample, service_cv, slot)
             cache[key] = hourly_stats(exp)["p95_wait"].tolist()
         return cache[key]
 
@@ -117,8 +122,8 @@ def plan_schedule(arrivals_per_hour, mean_service, limit, days,
         return True
 
     # Шаг 1: старт по Эрлангу, окна закрываются сменами.
-    need = initial_schedule(arrivals_per_hour, mean_service, limit,
-                            min_windows, max_windows)
+    need = initial_schedule(arrivals, mean_service, limit,
+                            min_windows, max_windows, slot)
     starts = staffing.cover(need, length)
     report(1, starts)
 
