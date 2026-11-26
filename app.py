@@ -30,6 +30,7 @@ from forms import (MAX_ARRIVALS, MAX_HOURS, ActionForm, ScenarioForm,
 from models import Run, Scenario, db, upgrade_schema
 from planner import MAX_WINDOWS, initial_schedule, plan_schedule
 from services import run_scenario
+from staffing import clock
 
 bp = Blueprint("main", __name__)
 
@@ -63,6 +64,8 @@ DEMO_SCENARIO = {
     "description": "Утренний и вечерний пики, спад в обед. Три окна "
                    "весь день — так сделал бы руководитель «на глаз».",
     "open_hour": 9,
+    "open_minute": 0,
+    "slot_minutes": 60,
     "arrivals": [20, 35, 45, 30, 15, 40, 45, 25],
     "windows": [3] * 8,
     "mean_service": 4.0,
@@ -128,6 +131,7 @@ def create_app(test_config=None) -> Flask:
     app.register_blueprint(bp)
     app.add_template_filter(format_number, "num")
     app.add_template_filter(format_wait, "wait")
+    app.add_template_filter(format_hours, "hours")
     app.add_template_filter(charts.duration, "duration")
     # Токен для кнопки «Вернуть» в сообщениях base.html: шаблон страницы
     # может не передавать форму
@@ -193,6 +197,11 @@ def format_number(value, digits: int = 1) -> str:
     return text.replace(",", " ").replace(".", ",")
 
 
+def format_hours(value) -> str:
+    """Часы без лишнего нуля: 4 -> '4', 2.5 -> '2,5'."""
+    return format_number(value).removesuffix(",0")
+
+
 def format_wait(value, limit) -> str:
     """Время ожидания рядом с нормативом: обычно один знак после запятой,
     но если округление скрыло бы превышение (10,04 при нормативе 10 --
@@ -212,7 +221,7 @@ def calculate(scenario: Scenario) -> None:
         summary, details = run_scenario(
             scenario.arrivals, scenario.windows, scenario.mean_service,
             scenario.days, scenario.window_cost, scenario.shift_hours,
-            scenario.service_cv)
+            scenario.service_cv, scenario.slot)
     finally:
         CALC_SLOT.release()
     scenario.results.clear()  # старые результаты относятся к старым данным
@@ -223,6 +232,8 @@ def fill_from_form(scenario: Scenario, form: ScenarioForm) -> None:
     scenario.name = form.name.data.strip()
     scenario.description = (form.description.data or "").strip()
     scenario.open_hour = form.open_hour.data
+    scenario.open_minute = form.open_minute.data
+    scenario.slot_minutes = form.slot_minutes.data
     scenario.arrivals = parse_int_list(form.arrivals.data)
     scenario.windows = parse_int_list(form.windows.data)
     scenario.mean_service = form.mean_service.data
@@ -243,6 +254,8 @@ def form_data(scenario: Scenario) -> dict:
         "name": scenario.name,
         "description": scenario.description,
         "open_hour": scenario.open_hour,
+        "open_minute": scenario.open_minute or 0,
+        "slot_minutes": scenario.slot,
         "arrivals": ", ".join(map(str, scenario.arrivals)),
         "windows": ", ".join(map(str, scenario.windows)),
         "mean_service": scenario.mean_service,
@@ -430,11 +443,11 @@ def detail(scenario_id: int):
     if run:
         details = run.details
         images["hourly"] = charts.hourly_chart(
-            details["hourly"], scenario.open_hour, scenario.wait_limit,
-            run.ci.get("hourly_p95"))
+            details["hourly"], scenario.slot_starts, scenario.wait_limit,
+            run.ci.get("hourly_p95"), scenario.hourly)
         images["queue"] = charts.queue_chart(
-            details["queue"], scenario.open_hour, scenario.hours,
-            run.overtime)
+            details["queue"], scenario.start_minute / 60, scenario.hours,
+            run.overtime, scenario.slot)
         images["histogram"] = charts.histogram_chart(
             details["histogram"], run.p_wait)
     return render_template("scenario_detail.html", scenario=scenario,
@@ -583,7 +596,8 @@ def planner_args(source: Scenario) -> dict:
     # Подбор идёт на основной выборке клиентов, а результат проверяется
     # на второй, независимой выборке, чтобы расписание не было подогнано
     # под случайности одной выборки.
-    return {"arrivals_per_hour": source.arrivals,
+    return {"arrivals": source.arrivals,
+            "slot": source.slot,
             "mean_service": source.mean_service,
             "service_cv": source.service_cv,
             "limit": source.wait_limit,
@@ -761,16 +775,16 @@ def stale_source_message(current, key, args):
 
 
 def hour_ranges(scenario: Scenario, hours) -> str:
-    """Номера часов от открытия -> «09:00–11:00, 14:00–15:00»: соседние
-    часы сливаются в один промежуток."""
+    """Номера интервалов от открытия -> «09:00–11:00, 14:00–15:00»:
+    соседние интервалы сливаются в один промежуток."""
     spans = []
     for h in sorted(hours):
         if spans and spans[-1][1] == h:
             spans[-1][1] = h + 1
         else:
             spans.append([h, h + 1])
-    start = scenario.open_hour
-    return ", ".join(f"{start + a:02d}:00–{start + b:02d}:00"
+    start, slot = scenario.start_minute, scenario.slot
+    return ", ".join(f"{clock(start + a * slot)}–{clock(start + b * slot)}"
                      for a, b in spans)
 
 
@@ -783,34 +797,46 @@ def overload_note(scenario: Scenario) -> str | None:
     переходит в следующий, и никакой объём имитации это не исправит.
     """
     service = scenario.mean_service
+    slot = scenario.slot
     hours = [h for h, (rate, open_) in enumerate(zip(scenario.arrivals,
                                                      scenario.windows))
-             if rate > 0 and rate * service >= 60 * open_]
+             if rate > 0 and rate * service >= slot * open_]
     if not hours:
         return None
     where = hour_ranges(scenario, hours)
-    if any(scenario.arrivals[h] * service > 60 * scenario.windows[h]
+    these = "В эти часы" if scenario.hourly else "В эти интервалы"
+    if any(scenario.arrivals[h] * service > slot * scenario.windows[h]
            for h in hours):
-        text = (f"Окна не справляются с потоком: {where}. В эти часы "
+        text = (f"Окна не справляются с потоком: {where}. {these} "
                 "клиентов приходит больше, чем открытые окна успевают "
-                "обслужить, поэтому очередь растёт весь час и переходит "
-                "в следующий.")
+                f"обслужить, поэтому очередь растёт весь {scenario.unit} "
+                "и переходит в следующий.")
     else:  # загрузка ровно 100 %
-        text = (f"Окна работают на пределе: {where}. В эти часы окна "
+        text = (f"Окна работают на пределе: {where}. {these} окна "
                 "в среднем успевают обслужить ровно столько клиентов, "
                 "сколько приходит: запаса нет, и любая случайная задержка "
-                "копит очередь, которая переходит в следующий час.")
+                "копит очередь, которая переходит в следующий "
+                f"{scenario.unit}.")
     staffed = [h for h in hours if scenario.windows[h] > 0]
     if staffed:
         h = max(staffed, key=lambda h: (scenario.arrivals[h]
                                         / scenario.windows[h]))
         open_ = scenario.windows[h]
-        capacity = 60 / service * open_
-        windows = plural(open_, ("окна", "окон", "окон"))
-        text += (f" Например, {scenario.hour_labels[h]} приходит в среднем "
-                 f"{scenario.arrivals[h]} чел/ч, а {open_} {windows} при "
-                 f"обслуживании {format_number(service)} мин хватает "
-                 f"примерно на {format_number(capacity, 0)} чел/ч.")
+        capacity = slot / service * open_
+        unit = scenario.flow_unit
+        windows = f"{open_} {plural(open_)}"
+        single = open_ % 10 == 1 and open_ % 100 != 11
+        windows += f" (по {format_number(service)} мин на клиента)"
+        example = (f" Например, в {scenario.hour_labels[h]} приходит в "
+                   f"среднем {scenario.arrivals[h]} {unit}")
+        if scenario.arrivals[h] * service > slot * open_:
+            serve = "успевает" if single else "успевают"
+            text += (f"{example}, а {windows} {serve} обслужить только "
+                     f"около {format_number(capacity, 0)} {unit}.")
+        else:
+            serve = "обслуживает" if single else "обслуживают"
+            text += (f"{example}, и {windows} {serve} как раз "
+                     f"{format_number(capacity, 0)} {unit}.")
     return text
 
 
@@ -832,7 +858,8 @@ def shortage_message(source: Scenario, hourly_p95) -> str:
     # без учёта очереди из соседних часов. Потолок на одно окно выше
     # MAX_WINDOWS: так видно, хватает ли ровно MAX_WINDOWS окон.
     erlang = initial_schedule(source.arrivals, source.mean_service, limit,
-                              max_windows=MAX_WINDOWS + 1)
+                              max_windows=MAX_WINDOWS + 1,
+                              slot=source.slot)
     need = max(erlang[h] for h in bad)
     if source.service_cv < 1.0:
         # Формула Эрланга считает разброс обслуживания большим
@@ -856,7 +883,7 @@ def shortage_message(source: Scenario, hourly_p95) -> str:
 
 
 def plan_changes(scenario: Scenario) -> list | None:
-    """Строки таблицы «что изменил подбор»: по одной на час.
+    """Строки таблицы «что изменил подбор»: по одной на интервал.
 
     Причина: окно лишнее для норматива (подбор это проверил) -- значит,
     его открыл сотрудник, вышедший на смену ради соседних часов; иначе,
@@ -877,14 +904,18 @@ def plan_changes(scenario: Scenario) -> list | None:
         p95_after = run.details["hourly"][h]["p95_wait"]
         if after > before:
             if spare[h]:
-                reason = (f"смена длится {scenario.shift_length} ч: "
+                reason = (f"смена длится "
+                          f"{format_hours(scenario.shift_length)} ч: "
                           f"сотрудник уже на месте")
             elif p95_before > limit:
                 reason = "норматив нарушался"
             elif h and source["hourly_p95"][h - 1] > limit:
-                reason = "очередь переходит из предыдущего часа"
+                previous = ("предыдущего часа" if scenario.hourly
+                            else "предыдущего интервала")
+                reason = f"очередь переходит из {previous}"
             else:
-                reason = "очередь из соседних часов"
+                reason = ("очередь из соседних часов" if scenario.hourly
+                          else "очередь из соседних интервалов")
         elif after < before:
             reason = "был запас"
         else:
@@ -895,12 +926,21 @@ def plan_changes(scenario: Scenario) -> list | None:
     return rows
 
 
-# Столбцы выгрузки по часам. Тот же порядок понимает загрузка профиля
-# в форме (static/hours.js): «Клиентов в час» и «Окон открыто».
+# Столбцы выгрузки по интервалам. Тот же порядок понимает загрузка
+# профиля в форме (static/hours.js): «Клиентов…» и «Окон открыто».
 EXPORT_COLUMNS = ("Час", "Клиентов в час", "Окон открыто",
                   "Сотрудников на смене", "Среднее ожидание, мин",
                   "95 % ждут не дольше, мин", "Погрешность 95 %, ± мин",
                   "Норматив выполнен")
+
+
+def export_columns(scenario: Scenario) -> tuple:
+    """Заголовок выгрузки: при шаге меньше часа -- «Интервал» и
+    «Клиентов за 30 мин»."""
+    if scenario.hourly:
+        return EXPORT_COLUMNS
+    return ("Интервал", f"Клиентов за {scenario.slot} мин",
+            *EXPORT_COLUMNS[2:])
 
 
 def csv_number(value) -> str:
@@ -924,7 +964,7 @@ def export(scenario_id: int):
     errors = run.ci.get("hourly_p95") or [None] * scenario.hours
     buffer = io.StringIO()
     writer = csv.writer(buffer, delimiter=";", lineterminator="\r\n")
-    writer.writerow(EXPORT_COLUMNS)
+    writer.writerow(export_columns(scenario))
     rows = zip(scenario.hour_labels, scenario.arrivals, scenario.windows,
                scenario.staff_on_shift, run.details["hourly"], errors)
     for label, arrivals, windows, staff, hourly, error in rows:
