@@ -13,6 +13,7 @@ from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy.exc import OperationalError
 
 import staffing
+from staffing import clock
 
 db = SQLAlchemy()
 
@@ -24,6 +25,8 @@ NEW_SCENARIO_COLUMNS = {
     "plan_source_json": "TEXT",
     "deleted_at": "DATETIME",
     "service_cv": "REAL NOT NULL DEFAULT 1.0",
+    "open_minute": "INTEGER NOT NULL DEFAULT 0",
+    "slot_minutes": "INTEGER NOT NULL DEFAULT 60",
 }
 
 
@@ -70,9 +73,15 @@ class Scenario(db.Model):
     name = db.Column(db.String(100), nullable=False)
     description = db.Column(db.String(500), nullable=False, default="")
     open_hour = db.Column(db.Integer, nullable=False)
-    # Списки по часам храним как JSON-строки: их длина зависит от того,
-    # сколько часов работает пункт, а отдельная таблица здесь избыточна.
-    arrivals_json = db.Column(db.Text, nullable=False)  # клиентов в час
+    # Минуты времени открытия (0, 15, 30 или 45): пункт может открываться
+    # в 8:30. У сценариев, созданных до этого поля, -- 0.
+    open_minute = db.Column(db.Integer, nullable=False, default=0)
+    # Шаг таблицы, мин: день делится на интервалы по 60, 30 или 15 мин.
+    # У сценариев, созданных до этого поля, -- 60 (по часам).
+    slot_minutes = db.Column(db.Integer, nullable=False, default=60)
+    # Списки по интервалам храним как JSON-строки: их длина зависит от
+    # того, сколько работает пункт, а отдельная таблица здесь избыточна.
+    arrivals_json = db.Column(db.Text, nullable=False)  # клиентов за интервал
     windows_json = db.Column(db.Text, nullable=False)   # открытых окон
     mean_service = db.Column(db.Float, nullable=False)  # мин
     # Коэффициент вариации времени обслуживания: 1 -- экспоненциальное
@@ -120,52 +129,125 @@ class Scenario(db.Model):
 
     @property
     def hours(self) -> int:
+        """Число интервалов в дне (при шаге 60 мин -- часов)."""
         return len(self.arrivals)
 
+    # Пока сценарий не сохранён, значений по умолчанию у столбцов ещё нет
     @property
-    def close_hour(self) -> int:
-        return self.open_hour + self.hours
+    def slot(self) -> int:
+        """Длина интервала, мин."""
+        return self.slot_minutes or 60
+
+    @property
+    def hourly(self) -> bool:
+        """Шаг таблицы -- час (так считались все сценарии до шага)."""
+        return self.slot == 60
+
+    @property
+    def start_minute(self) -> int:
+        """Время открытия, минуты от полуночи."""
+        return self.open_hour * 60 + (self.open_minute or 0)
+
+    @property
+    def end_minute(self) -> int:
+        return self.start_minute + self.hours * self.slot
+
+    @property
+    def time_range(self) -> str:
+        """«08:30–17:00»."""
+        return f"{clock(self.start_minute)}–{clock(self.end_minute)}"
+
+    @property
+    def slot_starts(self) -> list:
+        """Начало каждого интервала, минуты от полуночи."""
+        return [self.start_minute + k * self.slot for k in range(self.hours)]
 
     @property
     def hour_labels(self) -> list:
-        return [f"{h:02d}:00–{h + 1:02d}:00"
-                for h in range(self.open_hour, self.close_hour)]
+        """Подписи интервалов: «09:00–10:00», «08:30–09:00»."""
+        return [f"{clock(m)}–{clock(m + self.slot)}"
+                for m in self.slot_starts]
+
+    @property
+    def unit(self) -> str:
+        """Как называть интервал в тексте: «час» или «интервал»."""
+        return "час" if self.hourly else "интервал"
+
+    @property
+    def flow_unit(self) -> str:
+        """Единица потока в таблице: «чел/ч» или «чел. за 30 мин»."""
+        return "чел/ч" if self.hourly else f"чел. за {self.slot} мин"
+
+    @property
+    def clocks(self) -> list:
+        """Начало каждого интервала: «09:00», «08:30»."""
+        return [clock(m) for m in self.slot_starts]
+
+    @property
+    def ticks(self) -> list:
+        """Короткие подписи для узких шкал: «9», «10». При шаге меньше
+        часа подписаны только целые часы, иначе подписи не помещаются."""
+        return [str(m // 60) if m % 60 == 0
+                else (f"{m // 60}:{m % 60:02d}" if self.hourly else "")
+                for m in self.slot_starts]
 
     @property
     def exponential_service(self) -> bool:
         return self.service_cv >= 1.0
 
-    @property
-    def window_hours(self) -> int:
-        return sum(self.windows)
+    @staticmethod
+    def _hours(minutes: int):
+        """Минуты -> часы: целое число, если часы целые."""
+        return minutes // 60 if minutes % 60 == 0 else minutes / 60
 
     @property
-    def shift_length(self) -> int:
-        return staffing.shift_length(self.shift_hours, self.hours)
+    def window_hours(self):
+        """Окно-часы: сколько часов окна открыты за день."""
+        return self._hours(sum(self.windows) * self.slot)
+
+    @property
+    def shift_slots(self) -> int:
+        """Длина смены в интервалах (не длиннее рабочего дня)."""
+        return staffing.shift_length(
+            staffing.shift_slots(self.shift_hours, self.slot), self.hours)
+
+    @property
+    def shift_length(self):
+        """Длина смены, ч (короче заданной, если короче рабочий день)."""
+        return self._hours(self.shift_slots * self.slot)
 
     @property
     def shift_starts(self) -> list:
-        """Сколько сотрудников начинают смену в каждый час."""
-        return staffing.cover(self.windows, self.shift_length)
+        """Сколько сотрудников начинают смену в каждом интервале."""
+        return staffing.cover(self.windows, self.shift_slots)
 
     @property
     def staff_on_shift(self) -> list:
-        return staffing.on_shift(self.shift_starts, self.shift_length)
+        return staffing.on_shift(self.shift_starts, self.shift_slots)
 
     @property
     def shifts(self) -> list:
-        """[(сотрудников, 'чч:00–чч:00'), ...]"""
-        return staffing.describe(self.shift_starts, self.shift_length,
-                                 self.open_hour)
+        """[(сотрудников, 'чч:мм–чч:мм'), ...]"""
+        return staffing.describe(self.shift_starts, self.shift_slots,
+                                 self.open_hour, self.slot,
+                                 self.open_minute or 0)
+
+    @property
+    def shift_bars(self) -> list:
+        """[(интервал начала, сотрудников, 'чч:мм–чч:мм'), ...] -- смены
+        для шкалы дня."""
+        starts = [k for k, count in enumerate(self.shift_starts) if count]
+        return [(k, count, period)
+                for k, (count, period) in zip(starts, self.shifts)]
 
     @property
     def staff_count(self) -> int:
         return sum(self.shift_starts)
 
     @property
-    def paid_hours(self) -> int:
+    def paid_hours(self):
         """Оплачиваемые часы смен без сверхурочных."""
-        return self.staff_count * self.shift_length
+        return self._hours(self.staff_count * self.shift_slots * self.slot)
 
     @property
     def plan_source(self):
@@ -209,7 +291,8 @@ class Run(db.Model):
 
     @cached_property
     def worst_hourly_p95(self) -> float:
-        """Норматив проверяется по каждому часу, поэтому важен худший."""
+        """Норматив проверяется по каждому интервалу, поэтому важен
+        худший."""
         hourly = self.details["hourly"]
         return max((h["p95_wait"] for h in hourly), default=0.0)
 
@@ -242,7 +325,7 @@ class Run(db.Model):
     @property
     def overtime_hours(self) -> float:
         """Сверхурочные часы сотрудников: после закрытия очередь
-        дослуживают окна последнего часа."""
+        дослуживают окна последнего интервала."""
         return self.overtime / 60 * self.scenario.windows[-1]
 
     @property
