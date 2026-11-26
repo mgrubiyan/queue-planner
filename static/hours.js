@@ -1,8 +1,9 @@
-// Редактор потока и окон по часам в форме сценария.
+// Редактор потока и окон в форме сценария: день делится на интервалы
+// по 60, 30 или 15 мин (поле «Шаг таблицы»).
 //
 // Сервер читает два текстовых поля -- arrivals и windows (числа через
-// запятую). Вместо них редактор показывает таблицу: строка на каждый час,
-// «клиентов в час», «открыто окон» (кнопки − и +, клетки -- места в зале)
+// запятую). Вместо них редактор показывает таблицу: строка на каждый
+// интервал, «клиентов за интервал», «открыто окон» (кнопки − и +, клетки -- места в зале)
 // и нагрузка окон. Текстовые поля заполняются из таблицы при каждом
 // изменении, поэтому длины списков всегда совпадают. Без JavaScript
 // работают сами текстовые поля.
@@ -17,6 +18,8 @@
   const arrivalsField = field("arrivals");
   const windowsField = field("windows");
   const openField = field("open_hour");
+  const minuteField = field("open_minute");
+  const slotField = field("slot_minutes");
   const roomField = field("max_windows");
   const serviceField = field("mean_service");
   const limitField = field("wait_limit");
@@ -28,13 +31,27 @@
   const errors = role("errors");
   const tableWrap = box.querySelector(".hours__wrap");
   const rawButton = role("raw");
+  const timeHead = role("time-head");
+  const flowHead = role("flow-head");
 
   const MAX_HOURS = Number(box.dataset.maxHours) || 14;
+  // Клиентов в час; за интервал -- пропорционально его длине
   const MAX_ARRIVALS = Number(box.dataset.maxArrivals) || 200;
   const MAX_WINDOWS = Number(box.dataset.maxWindows) || 30;
   // Клетки мест в зале -- как в таблице «По часам» на странице сценария:
   // в большом зале их слишком много
   const MAX_SLOTS = 8;
+
+  // Шаг таблицы, мин: в нём записаны arrivals и windows. Пределы строк
+  // и потока -- как forms.max_slots и forms.max_arrivals на сервере.
+  const SLOTS = [60, 30, 15];
+  function chosenSlot() {
+    const v = Number(slotField.value);
+    return SLOTS.includes(v) ? v : 60;
+  }
+  let slotMin = chosenSlot();
+  const maxRows = () => (MAX_HOURS * 60) / slotMin;
+  const maxFlow = () => (MAX_ARRIVALS * slotMin) / 60;
 
   let arrivals = [];
   let windows = [];
@@ -76,11 +93,30 @@
 
   // ---------- Подписи ----------
 
-  const pad = (h) => String(h).padStart(2, "0") + ":00";
+  // Минуты от полуночи -> «08:30» (как staffing.clock)
+  const clock = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:` +
+    String(m % 60).padStart(2, "0");
 
-  function hourLabel(i) {
-    const open = openHour();
-    return open === null ? `${i + 1}-й час` : `${pad(open + i)}–${pad(open + i + 1)}`;
+  // Начало дня, минуты от полуночи: час и минуты открытия
+  function startMinute() {
+    const h = openHour();
+    return h === null ? null : h * 60 + (Number(minuteField.value) || 0);
+  }
+
+  function rowLabel(i) {
+    const start = startMinute();
+    if (start === null) return `${i + 1}-й ${unit()}`;
+    const from = start + i * slotMin;
+    return `${clock(from)}–${clock(from + slotMin)}`;
+  }
+
+  const unit = () => (slotMin === 60 ? "час" : "интервал");
+  // «в час» или «за 30 мин»
+  const per = () => (slotMin === 60 ? "в час" : `за ${slotMin} мин`);
+
+  function units(n) {
+    return slotMin === 60 ? plural(n, "час", "часа", "часов")
+      : plural(n, "интервал", "интервала", "интервалов");
   }
 
   function plural(n, one, few, many) {
@@ -93,7 +129,7 @@
 
   // ---------- Нагрузка и формула Эрланга ----------
 
-  // Загрузка окон rho = поток * время обслуживания / (60 * окна) -- то же
+  // Загрузка окон rho = поток * время обслуживания / (шаг * окна) -- то же
   // правило, что overload_note на сервере: со 100 % очередь растёт.
   function load(i) {
     const rate = arrivals[i];
@@ -103,11 +139,11 @@
     if (!open) return { text: "закрыто", state: "bad", title: "клиенты приходят, а окна закрыты" };
     if (s === null) return { text: "—", state: "none", title: "" };
     const work = rate * s;
-    const capacity = 60 * open;
+    const capacity = slotMin * open;
     const pct = Math.round((100 * work) / capacity);
     if (work > capacity) {
       return { text: `${Math.max(pct, 101)} %`, state: "bad",
-               title: "окна не справляются: очередь растёт весь час" };
+               title: `окна не справляются: очередь растёт весь ${unit()}` };
     }
     if (work === capacity) {
       return { text: "100 %", state: "bad", title: "на пределе: запаса нет" };
@@ -135,12 +171,12 @@
     return Math.log(pWait / tail) / (c / s - lam);
   }
 
-  // Как initial_schedule в planner.py: в каждом часе наименьшее число
+  // Как initial_schedule в planner.py: в каждом интервале наименьшее число
   // окон (от 1), при котором 95 % ждут не дольше норматива, но не больше,
   // чем мест в зале.
   function erlangSchedule(limit, s, maxWindows) {
-    return arrivals.map((perHour) => {
-      const lam = perHour / 60.0;
+    return arrivals.map((count) => {
+      const lam = count / slotMin;
       let w = 1;
       while (w < maxWindows) {
         const stable = lam * s < w;
@@ -172,7 +208,7 @@
   function makeRow(i, slotsCount) {
     const time = make("th", { scope: "row", class: "hours__time" });
     const flow = numberInput("hours__input");
-    flow.max = String(MAX_ARRIVALS);
+    flow.max = String(maxFlow());
     flow.dataset.kind = "flow";
     const bar = make("i", { class: "hours__bar" });
     const minus = make("button", { type: "button", class: "stepper__btn", "data-step": "-1" }, "−");
@@ -218,18 +254,20 @@
     if (!active) return;
     const top = Math.max(1, ...arrivals);
     const r = room();
+    const start = startMinute();
+    timeHead.textContent = slotMin === 60 ? "Час" : "Интервал";
+    flowHead.textContent = `Клиентов ${per()}`.replace(/ /g, "\u00a0");
     cells.forEach((cell, i) => {
-      const label = hourLabel(i);
-      const open = openHour();
-      cell.time.textContent = open === null ? `${i + 1}` : pad(open + i);
-      cell.flow.setAttribute("aria-label", `Клиентов в час, ${label}`);
+      const label = rowLabel(i);
+      cell.time.textContent = start === null ? `${i + 1}` : clock(start + i * slotMin);
+      cell.flow.setAttribute("aria-label", `Клиентов ${per()}, ${label}`);
       cell.win.setAttribute("aria-label", `Открыто окон, ${label}`);
       cell.minus.setAttribute("aria-label", `Убрать окно, ${label}`);
       cell.plus.setAttribute("aria-label", `Добавить окно, ${label}`);
       show(cell.flow, arrivals[i]);
       show(cell.win, windows[i]);
       cell.win.max = r === null ? "" : String(r);
-      invalid(cell.flow, arrivals[i] > MAX_ARRIVALS);
+      invalid(cell.flow, arrivals[i] > maxFlow());
       invalid(cell.win, r !== null && windows[i] > r);
       // aria-disabled, а не disabled: отключённая кнопка теряет фокус, и
       // с клавиатуры пришлось бы искать её заново (клик на границе ничего
@@ -251,11 +289,14 @@
 
   function totals() {
     const people = arrivals.reduce((a, b) => a + b, 0);
-    const hours = windows.reduce((a, b) => a + b, 0);
+    // Окна по интервалам, переведённые в часы: 24,5 при шаге 30 мин
+    const hours = (windows.reduce((a, b) => a + b, 0) * slotMin) / 60;
+    const word = Number.isInteger(hours)
+      ? plural(hours, "окно-час", "окно-часа", "окно-часов") : "окно-часа";
     role("totals").textContent =
       `За день в среднем ${people.toLocaleString("ru-RU")} ` +
-      `${plural(people, "клиент", "клиента", "клиентов")} · ${hours} ` +
-      `${plural(hours, "окно-час", "окно-часа", "окно-часов")}. ` +
+      `${plural(people, "клиент", "клиента", "клиентов")} · ` +
+      `${hours.toLocaleString("ru-RU", { maximumFractionDigits: 2 })} ${word}. ` +
       "Оплаченные часы и затраты со сменами посчитаются после сохранения.";
   }
 
@@ -265,8 +306,10 @@
     if (!raw.hidden) return;
     arrivalsField.value = arrivals.join(", ");
     windowsField.value = windows.join(", ");
-    const open = openHour();
-    closeField.value = open === null ? "" : String(open + arrivals.length);
+    const start = startMinute();
+    // Полночь -- «00:00»: поле времени не знает «24:00»
+    closeField.value = start === null ? ""
+      : clock((start + arrivals.length * slotMin) % (24 * 60));
   }
 
   function say(text) {
@@ -299,8 +342,8 @@
     const i = Number(input.closest("tr").dataset.i);
     const v = number(input) ?? 0;
     if (input.dataset.kind === "flow") {
-      arrivals[i] = clampInt(v, 0, MAX_ARRIVALS);
-      if (v > MAX_ARRIVALS) say(`Не больше ${MAX_ARRIVALS} клиентов в час.`);
+      arrivals[i] = clampInt(v, 0, maxFlow());
+      if (v > maxFlow()) say(`Не больше ${maxFlow()} клиентов ${per()}.`);
     } else {
       const r = room() ?? Infinity;
       windows[i] = clampInt(v, 0, r);
@@ -330,20 +373,21 @@
     refresh();
   });
 
-  // Число часов меняется часом закрытия. Новые часы получают значения
-  // последнего часа, лишние убираются с конца.
+  // Число интервалов меняется временем закрытия. Новые интервалы получают
+  // значения последнего, лишние убираются с конца.
   function resize(count) {
     const n = arrivals.length;
+    const last = slotMin === 60 ? "часа" : "интервала";
     if (count > n) {
       for (let k = n; k < count; k += 1) {
         arrivals.push(arrivals[n - 1]);
         windows.push(windows[n - 1]);
       }
-      say(`Добавлено ${count - n} ч — значения взяты из последнего часа.`);
+      say(`Добавлено ${count - n} ${units(count - n)} — значения взяты из последнего ${last}.`);
     } else if (count < n) {
       arrivals.length = count;
       windows.length = count;
-      say(`Убрано ${n - count} ч с конца дня.`);
+      say(`Убрано ${n - count} ${units(n - count)} с конца дня.`);
     } else {
       say("");
     }
@@ -351,30 +395,77 @@
   }
 
   closeField.addEventListener("change", () => {
-    const open = openHour();
-    const close = number(closeField);
-    if (open === null || close === null) {
+    const start = startMinute();
+    const m = /^(\d{1,2}):(\d{2})/.exec(closeField.value);
+    if (start === null || !m) {
       sync();
       return;
     }
-    const most = Math.min(MAX_HOURS, 24 - open);
-    const count = clampInt(close - open, 1, most);
+    let close = Number(m[1]) * 60 + Number(m[2]);
+    if (close === 0) close = 24 * 60;  // 00:00 -- полночь, конец суток
+    const most = Math.max(1, Math.min(maxRows(), Math.floor((24 * 60 - start) / slotMin)));
+    const exact = (close - start) / slotMin;
+    const count = clampInt(Math.floor(exact), 1, most);
     resize(count);
-    if (close - open !== count) {
-      const why = count === most
-        ? `День — не больше ${most} ч от открытия и не позже полуночи.`
-        : "Закрытие должно быть позже открытия.";
+    if (exact !== count) {
+      const why = exact > most
+        ? `День — не больше ${MAX_HOURS} ч от открытия и не позже полуночи.`
+        : exact < 1 ? "Закрытие должно быть позже открытия."
+          : `Закрытие — на границе интервала: шаг ${slotMin} мин.`;
       say(`${why} ${status.textContent}`.trim());
     }
   });
 
-  openField.addEventListener("input", refresh);
-  openField.addEventListener("change", () => {
-    const open = openHour();
-    if (open !== null && open + arrivals.length > 24) {
-      say("День заходит за полночь: передвиньте открытие или уменьшите час закрытия.");
+  function openChanged() {
+    const start = startMinute();
+    if (start !== null && start + arrivals.length * slotMin > 24 * 60) {
+      say("День заходит за полночь: передвиньте открытие или закрытие.");
     }
     refresh();
+  }
+
+  openField.addEventListener("input", refresh);
+  openField.addEventListener("change", openChanged);
+  minuteField.addEventListener("change", openChanged);
+
+  // 45 клиентов на 2 интервала -> 23 и 22: сумма та же
+  function split(count, parts) {
+    const base = Math.floor(count / parts);
+    return Array.from({ length: parts }, (_, k) => base + (k < count % parts ? 1 : 0));
+  }
+
+  // Шаг сменился: те же клиенты за день раскладываются по новым
+  // интервалам. Мельче -- поток интервала делится поровну, окна те же;
+  // крупнее -- поток складывается, окон -- больше из объединяемых.
+  slotField.addEventListener("change", () => {
+    const next = chosenSlot();
+    const before = slotMin;
+    if (next === before) return;
+    slotMin = next;
+    // В режиме «Ввести списком» списки ведёт пользователь
+    if (!active || !raw.hidden) return;
+    if (next < before) {
+      const f = before / next;
+      arrivals = arrivals.flatMap((c) => split(c, f));
+      windows = windows.flatMap((w) => Array(f).fill(w));
+      say(`Шаг ${next} мин: каждый ${before === 60 ? "час" : "интервал"} разбит ` +
+          `на ${f} — клиенты поделены поровну, окна те же.`);
+    } else {
+      const f = next / before;
+      const a = [];
+      const w = [];
+      for (let i = 0; i < arrivals.length; i += f) {
+        a.push(arrivals.slice(i, i + f).reduce((x, y) => x + y, 0));
+        w.push(Math.max(...windows.slice(i, i + f)));
+      }
+      const longer = arrivals.length % f !== 0;
+      arrivals = a;
+      windows = w;
+      say(`Шаг ${next} мин: интервалы объединены по ${f} — клиенты сложены, ` +
+          "окон — больше из объединённых." +
+          (longer ? " День удлинился до границы нового интервала." : ""));
+    }
+    build();
   });
 
   serviceField.addEventListener("input", refresh);
@@ -388,7 +479,8 @@
     windows = windows.map((w) => Math.min(w, r));
     if (cut) {
       say(`В зале ${r} ${plural(r, "окно", "окна", "окон")}: в ${cut} ` +
-          `${plural(cut, "часе", "часах", "часах")} окна урезаны до ${r}.`);
+          `${slotMin === 60 ? plural(cut, "часе", "часах", "часах")
+            : plural(cut, "интервале", "интервалах", "интервалах")} окна урезаны до ${r}.`);
     }
     build();
   });
@@ -404,17 +496,17 @@
     }
     windows = erlangSchedule(limit, s, r);
     const short = windows
-      .map((w, i) => (arrivals[i] * s >= 60 * w && arrivals[i] > 0 ? i : -1))
+      .map((w, i) => (arrivals[i] * s >= slotMin * w && arrivals[i] > 0 ? i : -1))
       .filter((i) => i >= 0);
     say(short.length
-      ? `Окна расставлены. Не хватает мест в зале: ${short.map(hourLabel).join(", ")}.`
+      ? `Окна расставлены. Не хватает мест в зале: ${short.map(rowLabel).join(", ")}.`
       : `Окна расставлены по формуле Эрланга для норматива ${format(limit)} мин.`);
     refresh();
   });
 
   // ---------- Шаблоны формы потока ----------
 
-  // Вес часа по его середине x (0 -- открытие, 1 -- закрытие): ровный
+  // Вес интервала по его середине x (0 -- открытие, 1 -- закрытие): ровный
   // фон и колокол там, где пик.
   const bell = (x, center) => Math.exp(-(((x - center) / 0.16) ** 2) / 2);
   const PRESETS = {
@@ -426,19 +518,20 @@
   };
 
   // Целые числа с заданной суммой, пропорциональные весам (метод
-  // наибольших остатков), не больше MAX_ARRIVALS в час.
+  // наибольших остатков), не больше предела на интервал.
   function distribute(weights, total) {
+    const top = maxFlow();
     const sum = weights.reduce((a, b) => a + b, 0);
-    const exact = weights.map((w) => Math.min(MAX_ARRIVALS, (w / sum) * total));
+    const exact = weights.map((w) => Math.min(top, (w / sum) * total));
     const result = exact.map(Math.floor);
-    let left = Math.min(total, MAX_ARRIVALS * weights.length) -
+    let left = Math.min(total, top * weights.length) -
       result.reduce((a, b) => a + b, 0);
     const order = exact
       .map((v, i) => [v - Math.floor(v), i])
       .sort((a, b) => b[0] - a[0]);
     for (let k = 0; left > 0 && order.length; k = (k + 1) % order.length) {
       const i = order[k][1];
-      if (result[i] < MAX_ARRIVALS) {
+      if (result[i] < top) {
         result[i] += 1;
         left -= 1;
       }
@@ -455,21 +548,26 @@
     const before = arrivals.reduce((a, b) => a + b, 0);
     // Клиентов за день столько же, сколько было (если было ноль -- по 20
     // в час, иначе распределять нечего)
-    const total = before || 20 * n;
+    const total = before || Math.max(1, Math.round((20 * slotMin) / 60)) * n;
     arrivals = distribute(
       arrivals.map((_, i) => preset.weight((i + 0.5) / n)), total);
     const after = arrivals.reduce((a, b) => a + b, 0);
     say(after < total
-      ? `Поток: ${preset.name}. Больше ${MAX_ARRIVALS} в час нельзя, поэтому за день ${after} вместо ${total}.`
+      ? `Поток: ${preset.name}. Больше ${maxFlow()} ${per()} нельзя, поэтому за день ${after} вместо ${total}.`
       : `Поток: ${preset.name}, за день по-прежнему ${after}. Окна не менялись.`);
     refresh();
   });
 
   // ---------- Загрузка профиля из CSV ----------
 
+  // Подпись строки: «09:00», «08:30–09:00»
+  const TIME = /^(\d{1,2}):(\d{2})/;
+  const RANGE = /^(\d{1,2}):(\d{2})\s*[–—-]\s*(\d{1,2}):(\d{2})/;
+
   // Понимает выгрузку со страницы сценария («Час;Клиентов в час;Окон
-  // открыто;…»), столбец или строку чисел, разделители «;», табуляцию
-  // и запятую, десятичную запятую.
+  // открыто;…» или «Интервал;Клиентов за 30 мин;…»), столбец или строку
+  // чисел, разделители «;», табуляцию и запятую, десятичную запятую.
+  // Возвращает и начало дня со шагом, если их видно по подписям строк.
   function readTable(text) {
     const lines = text.replace(/^\ufeff/, "").split(/\r?\n/)
       .map((l) => l.trim()).filter(Boolean);
@@ -534,8 +632,24 @@
       flow = numeric.map((r) => (r.length ? r[0] : null));
       if (numeric.every((r) => r.length >= 2)) wins = numeric.map((r) => r[1]);
     }
-    const hourMatch = open === null && /^(\d{1,2}):00/.exec(rowsOf[0]?.[0] || "");
-    if (hourMatch && flowCol !== 0) open = Number(hourMatch[1]);
+    // Номера часов в первом столбце (9, 10, …) -- шаг 60 мин; подписи
+    // «08:30–09:00» -- начало дня и шаг по ним
+    let start = open === null ? null : open * 60;
+    let fileSlot = open === null ? null : 60;
+    const minutes = (h, m) => Number(h) * 60 + Number(m);
+    const firstTime = open === null && flowCol !== 0 && TIME.exec(rowsOf[0]?.[0] || "");
+    if (firstTime) {
+      start = minutes(firstTime[1], firstTime[2]);
+      const next = TIME.exec(rowsOf[1]?.[0] || "");
+      const range = RANGE.exec(rowsOf[0][0]);
+      const gap = next ? minutes(next[1], next[2]) - start
+        : range ? minutes(range[3], range[4]) - start : null;
+      if (SLOTS.includes(gap)) fileSlot = gap;
+      // Открыть можно только в :00, :15, :30 или :45
+      if (start % 15 !== 0 || start >= 24 * 60) start = null;
+    }
+    const slot = fileSlot ?? slotMin;
+    const rowsMax = (MAX_HOURS * 60) / slot;
     const check = (list, what, high, why) => {
       if (list.some((v) => v === null || v < 0 || !Number.isInteger(v))) {
         throw new Error(`${what}: нужны целые неотрицательные числа.`);
@@ -543,14 +657,18 @@
       if (list.some((v) => v > high)) throw new Error(`${what}: не больше ${high} — ${why}.`);
     };
     if (!flow.length) throw new Error("Не нашлось чисел.");
-    if (flow.length > MAX_HOURS) throw new Error(`В файле ${flow.length} ч, а можно не больше ${MAX_HOURS}.`);
-    check(flow, "Клиенты", MAX_ARRIVALS, "предел модели на час");
-    if (!flow.some((v) => v > 0)) throw new Error("Во всех часах ноль клиентов.");
+    if (flow.length > rowsMax) {
+      throw new Error(`В файле ${flow.length} ${plural(flow.length, "строка", "строки", "строк")}, ` +
+                      `а при шаге ${slot} мин можно не больше ${rowsMax}.`);
+    }
+    check(flow, "Клиенты", (MAX_ARRIVALS * slot) / 60,
+          slot === 60 ? "предел модели на час" : `предел модели на ${slot} мин`);
+    if (!flow.some((v) => v > 0)) throw new Error("Во всех строках ноль клиентов.");
     if (wins) {
       if (wins.length !== flow.length) wins = null;
       else check(wins, "Окна", room() ?? Infinity, "столько окон в зале");
     }
-    return { flow, wins, open };
+    return { flow, wins, start, slot: fileSlot };
   }
 
   function showTable() {
@@ -575,8 +693,8 @@
           `а в окнах ${w.length}: нужно поровну.`);
       return false;
     }
-    if (a.length > MAX_HOURS) {
-      say(`Не больше ${MAX_HOURS} часов.`);
+    if (a.length > maxRows()) {
+      say(`Не больше ${maxRows()} ${units(maxRows())}: день — до ${MAX_HOURS} ч.`);
       return false;
     }
     arrivals = a;
@@ -612,10 +730,16 @@
     }
     const n = table.flow.length;
     let note = "";
-    if (table.open !== null && table.open + n <= 24) {
-      openField.value = String(table.open);
-    } else if ((openHour() ?? 0) + n > 24) {
-      note = " День заходит за полночь — передвиньте час открытия.";
+    if (table.slot !== null && table.slot !== slotMin) {
+      slotMin = table.slot;
+      slotField.value = String(table.slot);
+      note += ` Шаг таблицы — ${table.slot} мин, как в файле.`;
+    }
+    if (table.start !== null && table.start + n * slotMin <= 24 * 60) {
+      openField.value = String(Math.floor(table.start / 60));
+      minuteField.value = String(table.start % 60);
+    } else if ((startMinute() ?? 0) + n * slotMin > 24 * 60) {
+      note += " День заходит за полночь — передвиньте открытие.";
     }
     const last = windows[windows.length - 1] ?? 1;
     windows = table.wins || table.flow.map((_, i) => windows[i] ?? last);
@@ -624,7 +748,7 @@
     showTable();
     build();
     const people = arrivals.reduce((a, b) => a + b, 0);
-    say(`Загружено из «${file.name}»: ${n} ч, ${people} ` +
+    say(`Загружено из «${file.name}»: ${n} ${units(n)}, ${people} ` +
         `${plural(people, "клиент", "клиента", "клиентов")} за день` +
         (table.wins ? ", окна тоже из файла." : "; окна прежние.") + note);
   });
@@ -634,7 +758,7 @@
     if (raw.hidden) {
       raw.hidden = false;
       tableWrap.hidden = true;
-      // Час закрытия и ошибки над таблицей относятся к таблице; у полей
+      // Время закрытия и ошибки над таблицей относятся к таблице; у полей
       // свои сообщения
       closeWrap.hidden = true;
       errors.hidden = true;
@@ -658,7 +782,7 @@
   // поля) -- остаются текстовые поля: таблица из них не строится.
   if (!startArrivals || !startWindows || !startArrivals.length ||
       startArrivals.length !== startWindows.length ||
-      startArrivals.length > MAX_HOURS) {
+      startArrivals.length > maxRows()) {
     return;
   }
   arrivals = startArrivals;

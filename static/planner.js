@@ -19,6 +19,7 @@
   const WINDOW_FORMS = ["окно", "окна", "окон"];
   const HOUR_FORMS = ["окно-час", "окно-часа", "окно-часов"];
   const IN_HOURS = ["часе", "часах", "часах"]; // «в 1 часе», «в 5 часах»
+  const IN_SLOTS = ["интервале", "интервалах", "интервалах"];
   const NETWORK_ERROR = "Связь с сервером прервалась. Можно подобрать " +
                         "расписание без окна прогресса.";
   // Связь оборвалась на шаге сохранения: сервер мог успеть сохранить
@@ -51,12 +52,17 @@
       cancel: $("cancel"), actions: dialog.querySelector(".plan__actions"),
       steps: [...dialog.querySelectorAll("[data-step]")],
     };
-    const hours = JSON.parse(dialog.dataset.hours);
+    // Подписи интервалов: полные («08:30–09:00») для подсказок и
+    // короткие («9», «10») под столбцами; slot -- длина интервала, мин
+    const labels = JSON.parse(dialog.dataset.labels);
+    const ticks = JSON.parse(dialog.dataset.ticks);
+    const slot = Number(dialog.dataset.slot) || 60;
+    const hourly = slot === 60;
     const was = JSON.parse(dialog.dataset.windows);
     const limit = Number(dialog.dataset.limit);
     const room = Number(dialog.dataset.room);
     const initialTitle = ui.title.textContent;
-    const columns = buildChart(ui.chart, hours);
+    const columns = buildChart(ui.chart, ticks);
 
     let run = null; // текущий запуск подбора
 
@@ -228,10 +234,9 @@
       const step = run.step;
       const state = run.latest;
       if (step === 5 || !state || !state.p95) return STEP_TEXT[step] || "";
-      const total = state.windows.reduce((a, b) => a + b, 0);
-      const sum = `${total} ${plural(total, HOUR_FORMS)}`;
+      const sum = windowHours(state.windows);
       const bad = state.p95.filter((value) => value > limit).length;
-      const where = `${bad} ${plural(bad, IN_HOURS)}`;
+      const where = `${bad} ${plural(bad, hourly ? IN_HOURS : IN_SLOTS)}`;
       if (step === 1) {
         return bad
           ? `По Эрлангу — ${sum}, но имитация показывает нарушение в ${where}.`
@@ -239,15 +244,22 @@
       }
       if (step === 2) {
         return bad
-          ? `Норматив нарушен в ${where} из ${hours.length}: ` +
-            "добавляю сотрудника в худший час."
-          : `Норматив выполнен во всех часах: ${sum}.`;
+          ? `Норматив нарушен в ${where} из ${labels.length}: ` +
+            `добавляю сотрудника в худший ${hourly ? "час" : "интервал"}.`
+          : `Норматив выполнен во всех ${hourly ? "часах" : "интервалах"}: ${sum}.`;
       }
       if (step === 3) {
         return `Норматив выполнен, ${sum}. Снимаю смены, ` +
                "без которых он сохраняется.";
       }
       return `Проверяю ${sum} на второй, независимой выборке клиентов.`;
+    }
+
+    // «24 окно-часа», «24,5 окно-часа»: сумма окон по интервалам в часах
+    function windowHours(windows) {
+      const total = windows.reduce((a, b) => a + b, 0) * slot / 60;
+      const forms = Number.isInteger(total) ? plural(total, HOUR_FORMS) : HOUR_FORMS[1];
+      return `${format(total)} ${forms}`;
     }
 
     function setStep(step) {
@@ -288,7 +300,7 @@
         column.was.style.transform =
           `translateY(${(1 - was[index] / scale) * 100}%)`;
         column.count.textContent = String(count);
-        let title = `${label(hours[index])}: ${count} ${plural(count)}`;
+        let title = `${labels[index]}: ${count} ${plural(count)}`;
         if (p95) {
           column.bar.dataset.state = p95[index] <= limit ? "ok" : "bad";
           title += `, 95 % ждут не дольше ${format(p95[index])} мин`;
@@ -297,7 +309,7 @@
         }
         column.root.title = title;
       });
-      ui.hours.textContent = String(windows.reduce((a, b) => a + b, 0));
+      ui.hours.textContent = format(windows.reduce((a, b) => a + b, 0) * slot / 60);
       if (p95) {
         const worst = Math.max(...p95);
         ui.worst.textContent = `${format(worst)} мин`;
@@ -383,15 +395,15 @@
     }
   }
 
-  function buildChart(chart, hours) {
-    return hours.map((hour) => {
+  function buildChart(chart, ticks) {
+    return ticks.map((tick) => {
       const root = document.createElement("div");
       root.className = "plan__col";
       root.innerHTML =
         '<div class="plan__track"><div class="plan__bar"></div>' +
         '<div class="plan__was"></div></div>' +
         '<span class="plan__n"></span><span class="plan__h"></span>';
-      root.querySelector(".plan__h").textContent = String(hour);
+      root.querySelector(".plan__h").textContent = tick;
       chart.append(root);
       return {
         root,
@@ -404,11 +416,6 @@
 
   function format(value) {
     return decimal.format(value);
-  }
-
-  function label(hour) {
-    const pad = (h) => String(h).padStart(2, "0");
-    return `${pad(hour)}:00–${pad(hour + 1)}:00`;
   }
 
   // Формы слова для 1, 2 и 5: 1 окно, 2 окна, 5 окон, 11 окон, 21 окно
