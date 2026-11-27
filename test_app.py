@@ -910,8 +910,12 @@ class UpgradeSchemaTest(unittest.TestCase):
         self.assertEqual(page.status_code, 200)
         # Старый сценарий -- по часам, с открытием в начале часа
         self.assertIn("09:00–11:00", page.get_data(as_text=True))
+        # Сценарий из базы до появления владельцев ничей: его можно
+        # скопировать себе, но не изменить
+        self.assertIn("owner", columns)
+        self.assertIn("Копировать себе", page.get_data(as_text=True))
         response = client.post("/scenarios/1/edit", data=VALID)
-        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.status_code, 403)
         # Новые сценарии сохраняются (seed больше не нужен).
         response = client.post("/scenarios/new", data=VALID)
         self.assertEqual(response.status_code, 302)
@@ -963,11 +967,13 @@ class StaleSourceTest(unittest.TestCase):
         self.app = create_app({"TESTING": True, "WTF_CSRF_ENABLED": False,
                                "RATELIMIT_ENABLED": False,
                                "SQLALCHEMY_DATABASE_URI": "sqlite://"})
-        self.ctx = self.app.app_context()
+        # Контекст запроса: проверка предела смотрит на cookie браузера
+        self.ctx = self.app.test_request_context()
         self.ctx.push()
         self.addCleanup(self.close)
-        client = self.app.test_client()
-        client.post("/scenarios/new", data=VALID)
+        # Сценарий создаёт тот же браузер, что потом запускает подбор
+        self.client = self.app.test_client()
+        self.client.post("/scenarios/new", data=VALID)
         self.scenario = db.session.get(Scenario, 1)
 
     def close(self):
@@ -1002,7 +1008,7 @@ class StaleSourceTest(unittest.TestCase):
         from unittest import mock
 
         import planner
-        client = self.app.test_client()
+        client = self.client
 
         def plan_and_edit(**args):
             db.session.execute(db.update(Scenario).where(
@@ -1148,9 +1154,9 @@ class LimitsTest(unittest.TestCase):
         client = app.test_client()
         client.post("/scenarios/new", data={**VALID, "windows": "1, 1, 1"})
         # До подбора предел не достигнут, после -- достигнут
-        with mock.patch("app.scenario_limit_reached", return_value=False), \
-                mock.patch("planning.scenario_limit_reached",
-                           return_value=True):
+        with mock.patch("app.limit_message", return_value=None), \
+                mock.patch("planning.limit_message",
+                           return_value="Достигнут предел"):
             response = client.post("/scenarios/1/optimize")
         self.assertTrue(response.headers["Location"].endswith("/scenarios/1"))
         with app.app_context():
@@ -1168,6 +1174,95 @@ class LimitsTest(unittest.TestCase):
             app.config["SIM_DAYS"] = 200
             self.assertEqual(planning_days(big), 60_000 // 2800)
             self.assertEqual(planning_days(small), 200)
+
+
+class OwnersTest(unittest.TestCase):
+    """У каждого браузера свои сценарии; чужие -- только по ссылке."""
+
+    def setUp(self):
+        self.app = create_app({"TESTING": True, "WTF_CSRF_ENABLED": False,
+                               "RATELIMIT_ENABLED": False,
+                               "SQLALCHEMY_DATABASE_URI": "sqlite://"})
+        self.addCleanup(self.close)
+        self.alice = self.app.test_client()
+        self.bob = self.app.test_client()
+        response = self.alice.post("/scenarios/new",
+                                   data={**VALID, "name": "Пункт Алисы"})
+        self.assertEqual(response.status_code, 302)
+
+    def close(self):
+        with self.app.app_context():
+            db.session.remove()
+            db.engine.dispose()
+
+    def text(self, client, url):
+        response = client.get(url)
+        self.assertEqual(response.status_code, 200)
+        return response.get_data(as_text=True)
+
+    def test_lists_show_only_own_scenarios(self):
+        for url in ("/", "/scenarios", "/compare"):
+            self.assertIn("Пункт Алисы", self.text(self.alice, url))
+            self.assertNotIn("Пункт Алисы", self.text(self.bob, url))
+        # Подставить чужой номер в сравнение нельзя
+        self.assertNotIn("Пункт Алисы",
+                         self.text(self.bob, "/compare?ids=1"))
+
+    def test_foreign_scenario_is_read_only(self):
+        page = self.text(self.bob, "/scenarios/1")
+        self.assertIn("Пункт Алисы", page)
+        self.assertIn("Копировать себе", page)
+        self.assertNotIn("Подобрать расписание</button>", page)
+        self.assertEqual(self.bob.get("/scenarios/1/export.csv").status_code,
+                         200)
+        for method, url in (("get", "/scenarios/1/edit"),
+                            ("post", "/scenarios/1/edit"),
+                            ("post", "/scenarios/1/delete"),
+                            ("post", "/scenarios/1/optimize"),
+                            ("post", "/scenarios/1/restore")):
+            response = getattr(self.bob, method)(url, data=VALID)
+            self.assertEqual(response.status_code, 403, url)
+        # Ничего не изменилось: у Алисы сценарий на месте и с прежним именем
+        self.assertIn("Пункт Алисы", self.text(self.alice, "/scenarios"))
+        self.assertIn("Изменить", self.text(self.alice, "/scenarios/1"))
+
+    def test_copy_of_foreign_scenario_is_own(self):
+        form = self.text(self.bob, "/scenarios/new?copy=1")
+        self.assertIn("Пункт Алисы (копия)", form)
+        response = self.bob.post("/scenarios/new?copy=1",
+                                 data={**VALID, "name": "Копия Боба"})
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("Копия Боба", self.text(self.bob, "/scenarios"))
+        self.assertNotIn("Копия Боба", self.text(self.alice, "/scenarios"))
+        self.assertEqual(self.bob.post("/scenarios/2/delete").status_code,
+                         302)
+
+    def test_planned_schedule_belongs_to_owner(self):
+        response = self.alice.post("/scenarios/1/optimize")
+        self.assertEqual(response.status_code, 302)
+        own = self.text(self.alice, "/scenarios")
+        self.assertIn("подобранное расписание", own)
+        self.assertNotIn("подобранное расписание",
+                         self.text(self.bob, "/scenarios"))
+
+    def test_limit_per_browser(self):
+        self.app.config["MAX_OWN_SCENARIOS"] = 1
+        page = self.alice.post("/scenarios/new", data=VALID,
+                               follow_redirects=True).get_data(as_text=True)
+        self.assertIn("это предел", page)
+        # Другой браузер своим пределом не ограничен
+        self.assertEqual(self.bob.post("/scenarios/new",
+                                       data=VALID).status_code, 302)
+
+    def test_owner_cookie_outlives_browser_session(self):
+        cookie = self.bob.post("/scenarios/new", data=VALID).headers.get(
+            "Set-Cookie", "")
+        self.assertIn("Expires=", cookie)
+        self.assertIn("HttpOnly", cookie)
+
+    def test_viewing_does_not_create_owner(self):
+        response = self.bob.get("/scenarios/1")
+        self.assertNotIn("Expires=", response.headers.get("Set-Cookie", ""))
 
 
 if __name__ == "__main__":

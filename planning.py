@@ -15,8 +15,8 @@ from flask import Response, current_app, stream_with_context, url_for
 from explain import shortage_message
 from models import Scenario, db
 from planner import plan_schedule
-from scenarios import (LIMIT_MESSAGE, calculate, find_scenario, form_data,
-                       live_scenarios, planning_days, scenario_limit_reached)
+from scenarios import (calculate, find_scenario, form_data, limit_message,
+                       live_scenarios, planning_days)
 
 # Подбор занимает процессор на секунды. Одновременно идёт один подбор:
 # второй пользователь сразу получает объяснение, а сайт тем временем
@@ -95,6 +95,7 @@ def save_plan(source: Scenario, plan, elapsed: float) -> Scenario:
     # не должен повторяться: «… (подобранное расписание) (подобранное …)».
     base_name = source.name.removesuffix(PLAN_SUFFIX)
     result.name = f"{base_name[:70]}{PLAN_SUFFIX}"
+    result.owner = source.owner  # подбор запускает только владелец
     result.description = (
         f"Подобрано автоматически для сценария «{source.name}» "
         f"и проверено на второй, независимой выборке клиентов.")[:500]
@@ -242,6 +243,6 @@ def stale_source_message(current, key, args):
     if planner_args(current) != args:
         return ("Исходный сценарий изменили во время подбора, результат "
                 "не сохранён. Запустите подбор ещё раз.")
-    if scenario_limit_reached(notify=False):  # пока шёл подбор
-        return LIMIT_MESSAGE
-    return None
+    # Пока шёл подбор, могли сохранить другие сценарии (в том числе
+    # в соседней вкладке) -- ответ может быть уже другим
+    return limit_message()

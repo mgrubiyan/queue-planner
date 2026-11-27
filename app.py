@@ -9,7 +9,7 @@ import io
 import os
 import secrets
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from flask import (Blueprint, Flask, Response, abort, current_app, flash,
                    redirect, render_template, request, url_for)
@@ -26,10 +26,11 @@ from forms import MAX_ARRIVALS, MAX_HOURS, ActionForm, ScenarioForm
 from models import Scenario, db, upgrade_schema
 from planner import MAX_WINDOWS
 from planning import PlanRejected, plan_now, stream_plan
-from scenarios import (LIMIT_MESSAGE, UNDO_WINDOW, all_scenarios,
-                       any_scenario, calculate, copy_data, fill_from_form,
-                       find_scenario, form_data, get_scenario,
-                       purge_deleted, scenario_limit_reached)
+from scenarios import (UNDO_WINDOW, all_scenarios, any_scenario, calculate,
+                       copy_data, current_owner, fill_from_form,
+                       find_scenario, form_data, get_own_scenario,
+                       get_scenario, is_own, limit_message, purge_deleted,
+                       scenario_limit_reached)
 
 bp = Blueprint("main", __name__)
 
@@ -75,8 +76,17 @@ def create_app(test_config=None) -> Flask:
         + os.path.join(app.instance_path, "queue.db"),
         # Сообщения об ошибках форм берём из встроенного перевода WTForms.
         WTF_I18N_ENABLED=False,
-        # Потолок числа сценариев, чтобы открытый сайт нельзя было забить.
-        MAX_SCENARIOS=int(os.environ.get("MAX_SCENARIOS", "300")),
+        # Потолок числа сценариев, чтобы открытый сайт нельзя было забить:
+        # на весь сервер и на один браузер (у каждого свои сценарии).
+        MAX_SCENARIOS=int(os.environ.get("MAX_SCENARIOS", "1000")),
+        MAX_OWN_SCENARIOS=int(os.environ.get("MAX_OWN_SCENARIOS", "50")),
+        # В cookie сессии хранится номер браузера -- владельца сценариев.
+        # Обычная cookie сессии пропадает при закрытии браузера, а вместе
+        # с ней и доступ к своим сценариям; эта живёт год.
+        PERMANENT_SESSION_LIFETIME=timedelta(days=365),
+        # За прокси сайт открывается только по HTTPS: cookie с номером
+        # владельца не должна уходить по открытому HTTP.
+        SESSION_COOKIE_SECURE=os.environ.get("TRUST_PROXY") == "1",
         # Сколько рабочих дней имитируется для каждого сценария. Число
         # одно для всех и пользователем не задаётся: точность результата
         # не должна зависеть от того, что кто-то ввёл в форму.
@@ -157,6 +167,8 @@ def create_tables(attempts: int = 10) -> None:
 ERROR_MESSAGES = {
     400: ("Страница устарела или запрос повреждён. "
           "Обновите страницу и попробуйте снова."),
+    403: ("Это сценарий другого пользователя: его можно посмотреть "
+          "и скопировать себе, но изменять его может только автор."),
     404: "Страница не найдена",
     405: "Это действие выполняется только кнопкой на странице",
     413: "Слишком большой запрос.",
@@ -190,7 +202,8 @@ def demo():
         return redirect(url_for("main.scenario_list"))
     purge_deleted()
     scenario = Scenario(**DEMO_SCENARIO,
-                        days=current_app.config["SIM_DAYS"])
+                        days=current_app.config["SIM_DAYS"],
+                        owner=current_owner(create=True))
     calculate(scenario)
     db.session.add(scenario)
     db.session.commit()
@@ -228,7 +241,7 @@ def create():
     # предупреждением: введённые данные не пропадают
     if form.validate_on_submit() and not scenario_limit_reached():
         purge_deleted()
-        scenario = Scenario()
+        scenario = Scenario(owner=current_owner(create=True))
         fill_from_form(scenario, form)
         started = time.perf_counter()
         calculate(scenario)
@@ -263,13 +276,14 @@ def detail(scenario_id: int):
                            run=run, images=images,
                            changes=plan_changes(scenario),
                            overload=overload_note(scenario),
+                           own=is_own(scenario),
                            action_form=ActionForm())
 
 
 @bp.route("/scenarios/<int:scenario_id>/edit", methods=["GET", "POST"])
 @limiter.limit(WRITE_LIMIT, methods=["POST"])
 def edit(scenario_id: int):
-    scenario = get_scenario(scenario_id)
+    scenario = get_own_scenario(scenario_id)
     # На GET форма заполняется из БД, на POST -- из отправленных данных.
     form = ScenarioForm(data=form_data(scenario))
     if form.validate_on_submit():
@@ -295,7 +309,7 @@ def form_page(form: ScenarioForm, title: str, **extra):
 @bp.post("/scenarios/<int:scenario_id>/delete")
 @limiter.limit(WRITE_LIMIT)
 def delete(scenario_id: int):
-    scenario = get_scenario(scenario_id)
+    scenario = get_own_scenario(scenario_id)
     if not ActionForm().validate_on_submit():
         abort(400)
     purge_deleted()
@@ -314,6 +328,8 @@ def restore(scenario_id: int):
     if not ActionForm().validate_on_submit():
         abort(400)
     scenario = any_scenario(scenario_id)
+    if scenario is not None and not is_own(scenario):
+        abort(403)
     if scenario is not None and scenario.deleted_at is None:
         # уже вернули (повторный клик)
         return redirect(url_for("main.detail", scenario_id=scenario.id))
@@ -342,7 +358,7 @@ def optimize(scenario_id: int):
     static/planner.js), ход подбора передаётся по мере расчёта, чтобы
     показать его в окне прогресса.
     """
-    source = get_scenario(scenario_id)
+    source = get_own_scenario(scenario_id)
     if not ActionForm().validate_on_submit():
         abort(400)
     live = "text/event-stream" in request.headers.get("Accept", "")
@@ -366,10 +382,12 @@ def optimize(scenario_id: int):
                     {"Content-Type": "text/plain; charset=utf-8"})
         flash(message, "warning")
         return redirect(url_for("main.detail", scenario_id=source.id))
-    if scenario_limit_reached(notify=not live):
+    message = limit_message()
+    if message:
         if live:
-            return (LIMIT_MESSAGE, 409,
+            return (message, 409,
                     {"Content-Type": "text/plain; charset=utf-8"})
+        flash(message, "warning")
         return redirect(url_for("main.detail", scenario_id=source.id))
     if live:
         return stream_plan(source)

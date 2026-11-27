@@ -27,6 +27,9 @@ NEW_SCENARIO_COLUMNS = {
     "service_cv": "REAL NOT NULL DEFAULT 1.0",
     "open_minute": "INTEGER NOT NULL DEFAULT 0",
     "slot_minutes": "INTEGER NOT NULL DEFAULT 60",
+    # Сценарии, сохранённые до появления владельцев, ничьи: их можно
+    # открыть по ссылке и скопировать себе, но не изменить
+    "owner": "VARCHAR(32)",
 }
 
 
@@ -105,6 +108,10 @@ class Scenario(db.Model):
     # в сообщении об удалении), поэтому сначала он только помечается.
     # Совсем он удаляется позже (scenarios.purge_deleted).
     deleted_at = db.Column(db.DateTime)
+    # Браузер, в котором сценарий создан (scenarios.current_owner). Только
+    # он видит сценарий в своих списках и может его менять; остальным он
+    # доступен по ссылке для просмотра и копирования.
+    owner = db.Column(db.String(32))
 
     results = db.relationship(
         "Run", back_populates="scenario", cascade="all, delete-orphan",

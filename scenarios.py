@@ -3,10 +3,12 @@
 Ими пользуются маршруты в app.py и подбор в planning.py.
 """
 import json
+import secrets
 import threading
 from datetime import datetime, timedelta
 
-from flask import abort, current_app, flash
+from flask import abort, current_app, flash, session
+from sqlalchemy import false
 from sqlalchemy.orm import selectinload
 
 from forms import MAX_HOURS, ScenarioForm, parse_int_list
@@ -104,11 +106,51 @@ def find_scenario(scenario_id: int):
 
 
 def get_scenario(scenario_id: int) -> Scenario:
-    """Как db.get_or_404, но удалённый сценарий тоже даёт 404."""
+    """Как db.get_or_404, но удалённый сценарий тоже даёт 404.
+
+    Смотреть (и копировать себе) можно любой сценарий: ссылкой на него
+    делятся с коллегами. Менять -- только свой (get_own_scenario)."""
     scenario = find_scenario(scenario_id)
     if scenario is None:
         abort(404)
     return scenario
+
+
+def current_owner(create: bool = False) -> str | None:
+    """Случайный номер этого браузера -- владельца его сценариев.
+
+    Регистрации на сайте нет: номер хранится в подписанной cookie сессии,
+    подделать его нельзя. Создаётся он при первом сохранении сценария,
+    а не при просмотре, и cookie живёт год, а не до закрытия браузера.
+    """
+    owner = session.get("owner")
+    if owner is None and create:
+        owner = secrets.token_hex(16)
+        session["owner"] = owner
+        session.permanent = True
+    return owner
+
+
+def is_own(scenario: Scenario) -> bool:
+    owner = current_owner()
+    return owner is not None and scenario.owner == owner
+
+
+def get_own_scenario(scenario_id: int) -> Scenario:
+    """Сценарий этого браузера; чужой -- ответ 403 с объяснением."""
+    scenario = get_scenario(scenario_id)
+    if not is_own(scenario):
+        abort(403)
+    return scenario
+
+
+def own_scenarios():
+    """Запрос своих сценариев без удалённых. Пока браузер ничего не
+    сохранял, своих сценариев нет (а не «все ничьи»)."""
+    owner = current_owner()
+    if owner is None:
+        return live_scenarios().where(false())
+    return live_scenarios().where(Scenario.owner == owner)
 
 
 def purge_deleted() -> None:
@@ -125,26 +167,45 @@ def purge_deleted() -> None:
 
 
 def all_scenarios(limit=None) -> list:
+    """Свои сценарии, новые сверху."""
     # Результаты загружаются одним запросом сразу для всех сценариев,
     # а не отдельным запросом на каждую строку таблицы.
-    query = (live_scenarios().order_by(Scenario.created_at.desc())
+    query = (own_scenarios().order_by(Scenario.created_at.desc())
              .options(selectinload(Scenario.results)).limit(limit))
     return db.session.execute(query).scalars().all()
 
 
 LIMIT_MESSAGE = ("Достигнут предел числа сценариев на сервере. "
                  "Удалите ненужные сценарии и попробуйте снова.")
+OWN_LIMIT_MESSAGE = ("У вас уже {count} сценариев — это предел. Удалите "
+                     "ненужные и попробуйте снова.")
+
+
+def count_scenarios(query) -> int:
+    return db.session.scalar(
+        db.select(db.func.count()).select_from(query.subquery()))
+
+
+def limit_message() -> str | None:
+    """Почему новый сценарий сохранить нельзя (или None).
+
+    Предел на один браузер не даёт одному посетителю занять весь сервер;
+    общий предел защищает сервер от тех, кто сбрасывает cookie."""
+    own = current_app.config["MAX_OWN_SCENARIOS"]
+    if count_scenarios(own_scenarios()) >= own:
+        return OWN_LIMIT_MESSAGE.format(count=own)
+    total = current_app.config["MAX_SCENARIOS"]
+    if count_scenarios(live_scenarios()) >= total:
+        return LIMIT_MESSAGE
+    return None
 
 
 def scenario_limit_reached(notify: bool = True) -> bool:
     """True (и сообщение пользователю), если сценариев уже слишком много."""
-    count = db.session.scalar(db.select(db.func.count(Scenario.id))
-                              .where(Scenario.deleted_at.is_(None)))
-    if count >= current_app.config["MAX_SCENARIOS"]:
-        if notify:
-            flash(LIMIT_MESSAGE, "warning")
-        return True
-    return False
+    message = limit_message()
+    if message and notify:
+        flash(message, "warning")
+    return message is not None
 
 
 def planning_days(scenario: Scenario) -> int:
