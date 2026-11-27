@@ -1,9 +1,13 @@
 # Образ веб-приложения для сервера (см. deploy/README.md).
 FROM python:3.14-slim
 
+# TZ: время создания сценариев (datetime.now) -- московское, а не UTC.
+# Строка POSIX «MSK-3» (UTC+3, без перехода на летнее время) работает
+# и без файлов часовых поясов (пакета tzdata) в образе.
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    MPLCONFIGDIR=/tmp/matplotlib
+    MPLCONFIGDIR=/tmp/matplotlib \
+    TZ=MSK-3
 
 WORKDIR /app
 COPY requirements.txt .

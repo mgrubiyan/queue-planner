@@ -109,9 +109,9 @@
               <span class="row-meta">{{ s.created_at.strftime('%d.%m.%Y %H:%M') }}</span>
             </td>
             {% if run %}
-              <td class="num {{ 'good' if run.meets_limit() else 'bad' }}" data-label="Худший интервал, мин"><span class="pill">{{ run.worst_hourly_p95|wait(s.wait_limit) }}</span></td>
+              <td class="num {{ 'good' if run.meets_limit() else 'bad' }}" data-label="95&nbsp;% ждут ≤ в худший интервал, мин"><span class="pill">{{ run.worst_hourly_p95|wait(s.wait_limit) }}</span></td>
             {% else %}
-              <td class="num" data-label="Худший интервал, мин">—</td>
+              <td class="num" data-label="95&nbsp;% ждут ≤ в худший интервал, мин">—</td>
             {% endif %}
             <td class="num" data-label="Норматив, мин">{{ s.wait_limit|num }}</td>
             <td class="num" data-label="Затраты, руб./день">{{ run.cost_per_day|num(0) if run else '—' }}</td>
