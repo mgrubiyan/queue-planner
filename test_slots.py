@@ -40,7 +40,7 @@ class SlotCoreTest(unittest.TestCase):
                          [(1, "08:30–09:30")])
 
     def test_hours_keep_quarters(self):
-        from app import format_hours
+        from formatting import format_hours
         self.assertEqual([format_hours(v) for v in (4, 2.5, 2.25, 7.75)],
                          ["4", "2,5", "2,25", "7,75"])
 
@@ -175,7 +175,7 @@ class SlotAppTest(unittest.TestCase):
     def test_planning_budget_scales_with_slots(self):
         # Подбор проверяет расписание примерно столько раз, сколько
         # интервалов: при 56 интервалах дней меньше, по часам -- как было
-        from app import planning_days
+        from scenarios import planning_days
         self.app.config["SIM_DAYS"] = 200
         with self.app.app_context():
             hourly = Scenario(open_hour=7, arrivals=[200] * 14,
