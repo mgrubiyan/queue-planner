@@ -10,6 +10,12 @@
     {% if scenario.description %}<p class="muted">{{ scenario.description }}</p>{% endif %}
   </div>
   <div class="actions">
+    {% if not own %}
+    {# Чужой сценарий открыт по ссылке: смотреть и копировать можно,
+       менять -- нет (кнопки ниже сервер всё равно отклонил бы) #}
+    <a class="btn btn--primary" href="{{ url_for('main.create', copy=scenario.id) }}"
+       title="Новый сценарий с теми же параметрами — его можно менять">Копировать себе</a>
+    {% else %}
     <a class="btn" href="{{ url_for('main.edit', scenario_id=scenario.id) }}">Изменить</a>
     <a class="btn" href="{{ url_for('main.create', copy=scenario.id) }}"
        title="Новый сценарий с теми же параметрами — чтобы изменить и сравнить">Копировать</a>
@@ -33,8 +39,17 @@
       {{ action_form.csrf_token }}
       <button class="btn btn--danger" type="submit">Удалить</button>
     </form>
+    {% endif %}
   </div>
 </div>
+{% if own %}
+<p class="hint">Ссылку на эту страницу можно отправить коллеге: он увидит
+  результаты и сможет скопировать сценарий себе, но не изменить ваш.</p>
+{% else %}
+<div class="flash flash--warning">Это сценарий другого пользователя.
+  Его можно посмотреть и скопировать себе, а изменять и подбирать
+  расписание — в своей копии.</div>
+{% endif %}
 
 {% set plan = scenario.plan_source %}
 {% if plan and plan.shortage %}
@@ -100,7 +115,7 @@
             норматива.
           {% endif %}
           {# Кнопка подбора есть только у неподобранного сценария #}
-          {% if not plan %}Нажмите «Подобрать расписание».{% endif %}
+          {% if not plan and own %}Нажмите «Подобрать расписание».{% endif %}
         {% endif %}
       </p>
     </div>
