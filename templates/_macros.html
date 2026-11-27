@@ -85,12 +85,12 @@
 
 {% macro scenario_table(scenarios) %}
   <div class="table-wrap">
-    <table class="table">
+    {# table--cards: на телефоне каждая строка -- карточка с подписями
+       (data-label), а не таблица, прокручиваемая вбок #}
+    <table class="table table--cards">
       <thead>
         <tr>
-          {# Итог (худший час против норматива) -- сразу за названием:
-             на телефоне таблица прокручивается вбок, и главное должно
-             быть видно без прокрутки #}
+          {# Итог (худший час против норматива) -- сразу за названием #}
           <th>Название</th>
           <th class="num"><abbr title="Час или интервал таблицы, если шаг меньше часа">Худший интервал</abbr>: 95&nbsp;% ждут ≤, мин</th>
           <th class="num">Норматив, мин</th>
@@ -103,16 +103,20 @@
         {% for s in scenarios %}
           {% set run = s.latest %}
           <tr>
-            <td><a href="{{ url_for('main.detail', scenario_id=s.id) }}">{{ s.name }}</a></td>
+            <td>
+              <a href="{{ url_for('main.detail', scenario_id=s.id) }}">{{ s.name }}</a>
+              {# Одинаковые названия (демо, копии) различаются датой #}
+              <span class="row-meta">{{ s.created_at.strftime('%d.%m.%Y %H:%M') }}</span>
+            </td>
             {% if run %}
-              <td class="num {{ 'good' if run.meets_limit() else 'bad' }}"><span class="pill">{{ run.worst_hourly_p95|wait(s.wait_limit) }}</span></td>
+              <td class="num {{ 'good' if run.meets_limit() else 'bad' }}" data-label="Худший интервал, мин"><span class="pill">{{ run.worst_hourly_p95|wait(s.wait_limit) }}</span></td>
             {% else %}
-              <td class="num">—</td>
+              <td class="num" data-label="Худший интервал, мин">—</td>
             {% endif %}
-            <td class="num">{{ s.wait_limit|num }}</td>
-            <td class="num">{{ run.cost_per_day|num(0) if run else '—' }}</td>
-            <td class="num">{{ run.paid_hours|num if run else s.paid_hours|hours }}</td>
-            <td class="nowrap">{{ s.time_range }}</td>
+            <td class="num" data-label="Норматив, мин">{{ s.wait_limit|num }}</td>
+            <td class="num" data-label="Затраты, руб./день">{{ run.cost_per_day|num(0) if run else '—' }}</td>
+            <td class="num" data-label="Оплачено, ч">{{ run.paid_hours|num if run else s.paid_hours|hours }}</td>
+            <td class="nowrap" data-label="Часы работы">{{ s.time_range }}</td>
           </tr>
         {% endfor %}
       </tbody>
