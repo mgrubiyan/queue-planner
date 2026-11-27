@@ -6,31 +6,30 @@
 """
 import csv
 import io
-import json
 import os
-import queue
 import secrets
-import threading
 import time
-from datetime import datetime, timedelta
+from datetime import datetime
 
 from flask import (Blueprint, Flask, Response, abort, current_app, flash,
-                   redirect, render_template, request, stream_with_context,
-                   url_for)
+                   redirect, render_template, request, url_for)
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from flask_wtf.csrf import generate_csrf
 from sqlalchemy.exc import OperationalError
-from sqlalchemy.orm import selectinload
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 import charts
-from forms import (MAX_ARRIVALS, MAX_HOURS, ActionForm, ScenarioForm,
-                   parse_int_list, plural)
-from models import Run, Scenario, db, upgrade_schema
-from planner import MAX_WINDOWS, initial_schedule, plan_schedule
-from services import run_scenario
-from staffing import clock
+from explain import overload_note, plan_changes
+from formatting import csv_number, format_hours, format_number, format_wait
+from forms import MAX_ARRIVALS, MAX_HOURS, ActionForm, ScenarioForm
+from models import Scenario, db, upgrade_schema
+from planner import MAX_WINDOWS
+from planning import PlanRejected, plan_now, stream_plan
+from scenarios import (LIMIT_MESSAGE, UNDO_WINDOW, all_scenarios,
+                       any_scenario, calculate, copy_data, fill_from_form,
+                       find_scenario, form_data, get_scenario,
+                       purge_deleted, scenario_limit_reached)
 
 bp = Blueprint("main", __name__)
 
@@ -41,23 +40,8 @@ limiter = Limiter(get_remote_address, storage_uri="memory://")
 WRITE_LIMIT = "30 per minute"
 OPTIMIZE_LIMIT = "5 per minute"
 
-# Подбор занимает процессор на секунды. Одновременно идёт один подбор:
-# второй пользователь сразу получает объяснение, а сайт тем временем
-# продолжает отвечать на остальные запросы.
-PLANNER_SLOT = threading.BoundedSemaphore(1)
-BUSY_MESSAGE = ("Сервер сейчас подбирает расписание для другого "
-                "пользователя. Попробуйте через минуту.")
-# Обычный расчёт сценария на 200 дней занимает до ~150 МБ памяти на
-# время расчёта, а у контейнера 600 МБ. Расчёты идут по одному;
-# остальные ждут своей очереди (расчёт длится секунды), а не падают.
-CALC_SLOT = threading.BoundedSemaphore(1)
-CALC_WAIT = 120  # с; дольше ждать -- ответ 503
-# Сколько удалённых сценариев хранится ради «Вернуть». Новые удаления
-# вытесняют самые старые: число строк в базе ограничено.
-KEEP_DELETED = 50
 # Сколько сценариев можно сравнить сразу: график растёт с каждым.
 MAX_COMPARE = 12
-PLAN_SUFFIX = " (подобранное расписание)"
 
 DEMO_SCENARIO = {
     "name": "Демо: МФЦ с обеденным спадом",
@@ -191,172 +175,6 @@ def error_page(code: int, message: str):
     return handler
 
 
-def format_number(value, digits: int = 1) -> str:
-    """12345.678 -> '12 345,7' (русский формат чисел)."""
-    text = f"{value:,.{digits}f}"
-    return text.replace(",", " ").replace(".", ",")
-
-
-def format_hours(value) -> str:
-    """Часы без лишних нулей: 4 -> '4', 2.5 -> '2,5', 2.25 -> '2,25'
-    (при шаге 15 мин часы кратны четверти)."""
-    text = format_number(value, 2)
-    return text.removesuffix("0").removesuffix(",0")
-
-
-def format_wait(value, limit) -> str:
-    """Время ожидания рядом с нормативом: обычно один знак после запятой,
-    но если округление скрыло бы превышение (10,04 при нормативе 10 --
-    это «10,0», хотя норматив нарушен), то столько знаков, чтобы
-    превышение было видно (не больше трёх)."""
-    digits = 1
-    while value > limit and round(value, digits) <= limit and digits < 3:
-        digits += 1
-    return format_number(value, digits)
-
-
-def calculate(scenario: Scenario) -> None:
-    """Запускает моделирование и сохраняет результат вместо старого."""
-    if not CALC_SLOT.acquire(timeout=CALC_WAIT):
-        abort(503)
-    try:
-        summary, details = run_scenario(
-            scenario.arrivals, scenario.windows, scenario.mean_service,
-            scenario.days, scenario.window_cost, scenario.shift_hours,
-            scenario.service_cv, scenario.slot)
-    finally:
-        CALC_SLOT.release()
-    scenario.results.clear()  # старые результаты относятся к старым данным
-    scenario.results.append(Run(**summary, details_json=json.dumps(details)))
-
-
-def fill_from_form(scenario: Scenario, form: ScenarioForm) -> None:
-    scenario.name = form.name.data.strip()
-    scenario.description = (form.description.data or "").strip()
-    scenario.open_hour = form.open_hour.data
-    scenario.open_minute = form.open_minute.data
-    scenario.slot_minutes = form.slot_minutes.data
-    scenario.arrivals = parse_int_list(form.arrivals.data)
-    scenario.windows = parse_int_list(form.windows.data)
-    scenario.mean_service = form.mean_service.data
-    scenario.service_cv = form.service_cv.data
-    scenario.days = current_app.config["SIM_DAYS"]
-    scenario.wait_limit = form.wait_limit.data
-    scenario.window_cost = form.window_cost.data
-    scenario.max_windows = form.max_windows.data
-    scenario.shift_hours = form.shift_hours.data
-    # Параметры изменили вручную -- сравнение с исходным сценарием
-    # подбора больше не относится к этому расписанию.
-    scenario.plan_source_json = None
-
-
-def form_data(scenario: Scenario) -> dict:
-    """Данные сценария в виде, который понимает ScenarioForm."""
-    return {
-        "name": scenario.name,
-        "description": scenario.description,
-        "open_hour": scenario.open_hour,
-        "open_minute": scenario.open_minute or 0,
-        "slot_minutes": scenario.slot,
-        "arrivals": ", ".join(map(str, scenario.arrivals)),
-        "windows": ", ".join(map(str, scenario.windows)),
-        "mean_service": scenario.mean_service,
-        "service_cv": scenario.service_cv,
-        "wait_limit": scenario.wait_limit,
-        "window_cost": scenario.window_cost,
-        "max_windows": scenario.max_windows,
-        "shift_hours": scenario.shift_hours,
-    }
-
-
-# Сколько времени удалённый сценарий можно вернуть
-UNDO_WINDOW = timedelta(minutes=10)
-
-
-def live_scenarios():
-    """Запрос сценариев без удалённых."""
-    return db.select(Scenario).where(Scenario.deleted_at.is_(None))
-
-
-# Номер больше 2**63 - 1 SQLite не принимает (OverflowError -> 500)
-MAX_ID = 2**63 - 1
-
-
-def any_scenario(scenario_id: int):
-    """Сценарий по номеру, в том числе удалённый, или None."""
-    if not 0 < scenario_id <= MAX_ID:
-        return None
-    return db.session.get(Scenario, scenario_id)
-
-
-def find_scenario(scenario_id: int):
-    """Сценарий по номеру или None, если его нет или он удалён."""
-    scenario = any_scenario(scenario_id)
-    return scenario if scenario and scenario.deleted_at is None else None
-
-
-def get_scenario(scenario_id: int) -> Scenario:
-    """Как db.get_or_404, но удалённый сценарий тоже даёт 404."""
-    scenario = find_scenario(scenario_id)
-    if scenario is None:
-        abort(404)
-    return scenario
-
-
-def purge_deleted() -> None:
-    """Окончательно удаляет сценарии, которые уже нельзя вернуть: старше
-    UNDO_WINDOW и сверх KEEP_DELETED самых свежих."""
-    deleted = db.select(Scenario).where(Scenario.deleted_at.is_not(None))
-    old = db.session.scalars(deleted.where(
-        Scenario.deleted_at < datetime.now() - UNDO_WINDOW)).all()
-    extra = db.session.scalars(deleted.order_by(
-        Scenario.deleted_at.desc(), Scenario.id.desc())
-        .offset(KEEP_DELETED)).all()
-    for scenario in {*old, *extra}:
-        db.session.delete(scenario)  # вместе с результатами (cascade)
-
-
-def all_scenarios(limit=None) -> list:
-    # Результаты загружаются одним запросом сразу для всех сценариев,
-    # а не отдельным запросом на каждую строку таблицы.
-    query = (live_scenarios().order_by(Scenario.created_at.desc())
-             .options(selectinload(Scenario.results)).limit(limit))
-    return db.session.execute(query).scalars().all()
-
-
-LIMIT_MESSAGE = ("Достигнут предел числа сценариев на сервере. "
-                 "Удалите ненужные сценарии и попробуйте снова.")
-
-
-def scenario_limit_reached(notify: bool = True) -> bool:
-    """True (и сообщение пользователю), если сценариев уже слишком много."""
-    count = db.session.scalar(db.select(db.func.count(Scenario.id))
-                              .where(Scenario.deleted_at.is_(None)))
-    if count >= current_app.config["MAX_SCENARIOS"]:
-        if notify:
-            flash(LIMIT_MESSAGE, "warning")
-        return True
-    return False
-
-
-def planning_days(scenario: Scenario) -> int:
-    """Число имитируемых дней для подбора с учётом ограничения нагрузки.
-
-    У обычного сценария это SIM_DAYS; у большого -- меньше, и тогда
-    подобранное расписание тоже считается по этому числу дней, чтобы
-    результат совпадал с тем, что проверял подбор.
-    """
-    per_day = max(1, sum(scenario.arrivals))
-    # Подбор проверяет расписание примерно столько раз, сколько в дне
-    # интервалов: при шаге 15 мин -- вчетверо чаще, чем по часам. Бюджет
-    # одной проверки делится так, чтобы весь подбор шёл не дольше, чем
-    # для самого длинного дня по часам (MAX_HOURS интервалов).
-    slots = max(MAX_HOURS, scenario.hours)
-    budget = (current_app.config["PLAN_MAX_CUSTOMERS"] * MAX_HOURS
-              // (per_day * slots))
-    return min(current_app.config["SIM_DAYS"], max(10, budget))
-
-
 @bp.route("/")
 def index():
     return render_template("index.html", scenarios=all_scenarios(limit=5),
@@ -424,23 +242,6 @@ def create():
                          cancel_url=url_for("main.detail",
                                             scenario_id=source.id))
     return form_page(form, "Новый сценарий")
-
-
-COPY_SUFFIX = " (копия)"
-NAME_MAX = 100  # Length(max=100) у поля name
-
-
-def copy_data(source: Scenario) -> dict:
-    """Параметры сценария для формы новой копии: название с пометкой
-    «(копия)», не длиннее, чем допускает форма."""
-    data = form_data(source)
-    if source.plan_source:
-        # «Подобрано автоматически и проверено…» относится к подобранному
-        # расписанию; копия -- обычный сценарий, ручной
-        data["description"] = ""
-    data["name"] = (source.name[:NAME_MAX - len(COPY_SUFFIX)].rstrip()
-                    + COPY_SUFFIX)
-    return data
 
 
 @bp.route("/scenarios/<int:scenario_id>")
@@ -572,366 +373,14 @@ def optimize(scenario_id: int):
         return redirect(url_for("main.detail", scenario_id=source.id))
     if live:
         return stream_plan(source)
-    if not PLANNER_SLOT.acquire(blocking=False):
-        flash(BUSY_MESSAGE, "warning")
-        return redirect(url_for("main.detail", scenario_id=source.id))
-    key = (source.id, source.created_at)
-    args = planner_args(source)
     try:
-        started = time.perf_counter()
-        plan = plan_schedule(**args)
-    finally:
-        PLANNER_SLOT.release()
-    # Пока шёл подбор, сценарий могли изменить или удалить, а другие
-    # пользователи -- добавить сценарии. Сценарий читается из базы
-    # заново: объект этого запроса хранит значения до подбора.
-    db.session.expire_all()
-    current = db.session.scalars(
-        live_scenarios().where(Scenario.id == source.id)).first()
-    problem = stale_source_message(current, key, args)
-    if problem:
-        flash(problem, "warning")
-        if current is None:
+        result = plan_now(source)
+    except PlanRejected as rejected:
+        flash(str(rejected), "warning")
+        if rejected.source_gone:
             return redirect(url_for("main.scenario_list"))
-        return redirect(url_for("main.detail", scenario_id=current.id))
-    result = save_plan(current, plan, time.perf_counter() - started)
+        return redirect(url_for("main.detail", scenario_id=scenario_id))
     return redirect(url_for("main.detail", scenario_id=result.id))
-
-
-def planner_args(source: Scenario) -> dict:
-    """Параметры подбора -- обычные значения, а не объекты базы данных,
-    поэтому их можно передать в другой поток."""
-    # Подбор идёт на основной выборке клиентов, а результат проверяется
-    # на второй, независимой выборке, чтобы расписание не было подогнано
-    # под случайности одной выборки.
-    return {"arrivals": source.arrivals,
-            "slot": source.slot,
-            "mean_service": source.mean_service,
-            "service_cv": source.service_cv,
-            "limit": source.wait_limit,
-            "days": planning_days(source),
-            "max_windows": source.max_windows,
-            "shift_hours": source.shift_hours}
-
-
-def save_plan(source: Scenario, plan, elapsed: float) -> Scenario:
-    """Сохраняет подобранное расписание новым сценарием.
-
-    Всё, что нужно сказать о подборе (сколько длился, что не удалось),
-    записывается в снимок исходного сценария и показывается на странице
-    результата -- одинаково при обычной отправке формы и в окне прогресса.
-    """
-    days = planning_days(source)
-    result = Scenario(**{**form_data(source),
-                         "arrivals": source.arrivals,
-                         "windows": plan.windows,
-                         "days": days})
-    # Если подбирают для изменённого подобранного расписания, суффикс
-    # не должен повторяться: «… (подобранное расписание) (подобранное …)».
-    base_name = source.name.removesuffix(PLAN_SUFFIX)
-    result.name = f"{base_name[:70]}{PLAN_SUFFIX}"
-    result.description = (
-        f"Подобрано автоматически для сценария «{source.name}» "
-        f"и проверено на второй, независимой выборке клиентов.")[:500]
-    shortage = None
-    if not plan.feasible:
-        # Норматив мог быть нарушен только на проверочной выборке,
-        # поэтому смотрим худшее из двух значений в каждом часе.
-        worst = plan.hourly_p95
-        if plan.check_p95:
-            worst = [max(a, b) for a, b in zip(worst, plan.check_p95)]
-        shortage = shortage_message(source, worst)
-    run = source.latest
-    result.plan_source = {
-        "name": source.name,
-        "windows": source.windows,
-        "hourly_p95": [h["p95_wait"] for h in run.details["hourly"]],
-        "paid_hours": run.paid_hours,
-        "cost_per_day": run.cost_per_day,
-        "spare": plan.spare,
-        "elapsed": round(elapsed, 1),
-        "evaluations": plan.evaluations,
-        "days": days,
-        "source_days": current_app.config["SIM_DAYS"],
-        "shortage": shortage,
-    }
-    calculate(result)
-    db.session.add(result)
-    db.session.commit()
-    return result
-
-
-class PlanCancelled(Exception):
-    """Пользователь закрыл окно подбора -- расчёт больше не нужен."""
-
-
-def sse(event: str, data) -> str:
-    """Одно событие в формате Server-Sent Events."""
-    payload = json.dumps(data, ensure_ascii=False)
-    return f"event: {event}\ndata: {payload}\n\n"
-
-
-def stream_plan(source: Scenario) -> Response:
-    """Подбор с передачей хода расчёта браузеру по мере работы.
-
-    Подбор идёт в отдельном потоке и кладёт сообщения в очередь, а ответ
-    сервера читает очередь и сразу отправляет их браузеру. Если браузер
-    закрыл соединение (кнопка «Отменить»), отправка очередного сообщения
-    не удаётся, генератор закрывается и поднимает флаг stop, а подбор
-    останавливается на следующем сообщении: процессор не тратится
-    на расчёт, результат которого никто не увидит.
-    """
-    events = queue.Queue()
-    stop = threading.Event()
-    args = planner_args(source)
-    # Когда функция маршрута вернула ответ, Flask-SQLAlchemy закрыл сессию
-    # запроса, и объекты из неё больше не подгружают связанные данные.
-    # Поэтому в генераторе сценарий читается заново -- по id и времени
-    # создания (id удалённого сценария SQLite может выдать новому).
-    source_key = (source.id, source.created_at)
-
-    def on_progress(state):
-        if stop.is_set():
-            raise PlanCancelled
-        events.put(("progress", state))
-
-    def work():
-        try:
-            events.put(("plan", plan_schedule(**args,
-                                              on_progress=on_progress)))
-        except PlanCancelled:
-            pass
-        except Exception as error:  # передаём в ответ, а не теряем в потоке
-            events.put(("error", error))
-        finally:
-            # Место освобождает сам подбор, когда он действительно
-            # закончился: после отмены он ещё дорабатывает текущую
-            # проверку расписания, и новый подбор не должен идти
-            # одновременно с ним
-            PLANNER_SLOT.release()
-
-    @stream_with_context
-    def generate():
-        # Место для подбора занимается здесь, а не в функции маршрута:
-        # тогда оно гарантированно освобождается в finally ниже.
-        if not PLANNER_SLOT.acquire(blocking=False):
-            yield sse("failed", {"message": BUSY_MESSAGE})
-            return
-        started = time.perf_counter()
-        try:
-            threading.Thread(target=work, daemon=True).start()
-        except BaseException:
-            PLANNER_SLOT.release()
-            raise
-        try:
-            yield ": start\n\n"  # заголовки ответа уходят сразу
-            while True:
-                try:
-                    kind, value = events.get(timeout=1)
-                except queue.Empty:
-                    yield ": ping\n\n"  # соединение живо, расчёт идёт
-                    continue
-                if kind == "error":
-                    raise value
-                if kind == "plan":
-                    break
-                yield sse("progress", value)
-            yield sse("progress", {"step": 5})
-            # Отмену в последний момент видно только по неудачной записи
-            # в закрытое соединение: первая запись после закрытия ещё
-            # проходит (в ответ на неё браузер сбрасывает соединение),
-            # следующая -- уже нет. Поэтому перед сохранением пишем дважды
-            # с паузой; если браузер ушёл, генератор закроется на второй
-            # записи и сценарий не сохранится.
-            for _ in range(2):
-                time.sleep(0.15)
-                yield ": saving\n\n"
-            current = find_scenario(source_key[0])
-            problem = stale_source_message(current, source_key, args)
-            if problem:
-                yield sse("failed", {"message": problem})
-                return
-            result = save_plan(current, value, time.perf_counter() - started)
-            yield sse("done", {"url": url_for("main.detail",
-                                              scenario_id=result.id)})
-        except Exception:
-            current_app.logger.exception("Ошибка подбора расписания")
-            yield sse("failed", {"message": "Ошибка на сервере при подборе. "
-                                            "Попробуйте ещё раз."})
-        finally:
-            stop.set()
-
-    return Response(generate(), mimetype="text/event-stream",
-                    headers={"Cache-Control": "no-cache",
-                             "X-Accel-Buffering": "no"})
-
-
-def stale_source_message(current, key, args):
-    """Почему подобранное расписание нельзя сохранить (или None).
-
-    Подбор шёл по параметрам, снятым до его начала. Если за это время
-    исходный сценарий удалили или изменили, расписание к нему не подходит.
-    """
-    if current is None or current.created_at != key[1]:
-        return "Исходный сценарий удалён, результат не сохранён."
-    if planner_args(current) != args:
-        return ("Исходный сценарий изменили во время подбора, результат "
-                "не сохранён. Запустите подбор ещё раз.")
-    if scenario_limit_reached(notify=False):  # пока шёл подбор
-        return LIMIT_MESSAGE
-    return None
-
-
-def hour_ranges(scenario: Scenario, hours) -> str:
-    """Номера интервалов от открытия -> «09:00–11:00, 14:00–15:00»:
-    соседние интервалы сливаются в один промежуток."""
-    spans = []
-    for h in sorted(hours):
-        if spans and spans[-1][1] == h:
-            spans[-1][1] = h + 1
-        else:
-            spans.append([h, h + 1])
-    start, slot = scenario.start_minute, scenario.slot
-    return ", ".join(f"{clock(start + a * slot)}–{clock(start + b * slot)}"
-                     for a, b in spans)
-
-
-def overload_note(scenario: Scenario) -> str | None:
-    """Часы, в которых окна не справляются с потоком даже в среднем.
-
-    Загрузка окна rho = lambda * s / c (поток, чел/мин, на среднее время
-    обслуживания и на число окон). При rho >= 1 клиентов приходит не
-    меньше, чем окна успевают обслужить: очередь в такой час растёт и
-    переходит в следующий, и никакой объём имитации это не исправит.
-    """
-    service = scenario.mean_service
-    slot = scenario.slot
-    hours = [h for h, (rate, open_) in enumerate(zip(scenario.arrivals,
-                                                     scenario.windows))
-             if rate > 0 and rate * service >= slot * open_]
-    if not hours:
-        return None
-    where = hour_ranges(scenario, hours)
-    these = "В эти часы" if scenario.hourly else "В эти интервалы"
-    if any(scenario.arrivals[h] * service > slot * scenario.windows[h]
-           for h in hours):
-        text = (f"Окна не справляются с потоком: {where}. {these} "
-                "клиентов приходит больше, чем открытые окна успевают "
-                f"обслужить, поэтому очередь растёт весь {scenario.unit} "
-                "и переходит в следующий.")
-    else:  # загрузка ровно 100 %
-        text = (f"Окна работают на пределе: {where}. {these} окна "
-                "в среднем успевают обслужить ровно столько клиентов, "
-                "сколько приходит: запаса нет, и любая случайная задержка "
-                "копит очередь, которая переходит в следующий "
-                f"{scenario.unit}.")
-    staffed = [h for h in hours if scenario.windows[h] > 0]
-    if staffed:
-        h = max(staffed, key=lambda h: (scenario.arrivals[h]
-                                        / scenario.windows[h]))
-        open_ = scenario.windows[h]
-        capacity = slot / service * open_
-        unit = scenario.flow_unit
-        windows = f"{open_} {plural(open_)}"
-        single = open_ % 10 == 1 and open_ % 100 != 11
-        windows += f" (по {format_number(service)} мин на клиента)"
-        example = (f" Например, в {scenario.hour_labels[h]} приходит в "
-                   f"среднем {scenario.arrivals[h]} {unit}")
-        if scenario.arrivals[h] * service > slot * open_:
-            serve = "успевает" if single else "успевают"
-            text += (f"{example}, а {windows} {serve} обслужить только "
-                     f"около {format_number(capacity, 0)} {unit}.")
-        else:
-            serve = "обслуживает" if single else "обслуживают"
-            text += (f"{example}, и {windows} {serve} как раз "
-                     f"{format_number(capacity, 0)} {unit}.")
-    return text
-
-
-def shortage_message(source: Scenario, hourly_p95) -> str:
-    """Почему норматив недостижим: каких часов и скольких окон не хватает."""
-    limit = source.wait_limit
-    room = f"{source.max_windows} {plural(source.max_windows)}"
-    bad = [h for h, p95 in enumerate(hourly_p95) if p95 > limit]
-    if not bad:
-        return (f"Норматив выполнить не удалось: в помещении {room}. "
-                "Показано лучшее найденное расписание.")
-    labels = ("весь день" if len(bad) == source.hours
-              else hour_ranges(source, bad))
-    opened = ("когда оно открыто" if source.max_windows == 1
-              else "когда открыты все")
-    text = (f"В помещении {room}, и даже {opened}, "
-            f"норматив нарушен: {labels}.")
-    # Оценка снизу по формуле Эрланга: сколько окон нужно в этих часах
-    # без учёта очереди из соседних часов. Потолок на одно окно выше
-    # MAX_WINDOWS: так видно, хватает ли ровно MAX_WINDOWS окон.
-    erlang = initial_schedule(source.arrivals, source.mean_service, limit,
-                              max_windows=MAX_WINDOWS + 1,
-                              slot=source.slot)
-    need = max(erlang[h] for h in bad)
-    if source.service_cv < 1.0:
-        # Формула Эрланга считает разброс обслуживания большим
-        # (экспоненциальным); при меньшем она даёт окна с запасом и
-        # нижней оценкой не служит
-        if need > source.max_windows:
-            count = (f"больше {MAX_WINDOWS} {plural(MAX_WINDOWS)}"
-                     if need > MAX_WINDOWS else f"{need} {plural(need)}")
-            text += (f" По формуле Эрланга там нужно {count}, но это с "
-                     "запасом: формула считает разброс обслуживания "
-                     "большим, а при вашем хватит и меньшего числа.")
-    elif need > MAX_WINDOWS:
-        text += (" По формуле Эрланга там нужно больше "
-                 f"{MAX_WINDOWS} {plural(MAX_WINDOWS)}.")
-    elif need > source.max_windows:
-        text += (" По формуле Эрланга там нужно не меньше "
-                 f"{need} {plural(need)}.")
-    else:
-        text += " Нужно больше окон, чем есть в помещении."
-    return text + " Показано лучшее найденное расписание."
-
-
-def plan_changes(scenario: Scenario) -> list | None:
-    """Строки таблицы «что изменил подбор»: по одной на интервал.
-
-    Причина: окно лишнее для норматива (подбор это проверил) -- значит,
-    его открыл сотрудник, вышедший на смену ради соседних часов; иначе,
-    если в этот час норматив нарушался, окно добавлено ради него; если
-    нет -- его потребовала очередь, переходящая из часа в час. Убрано
-    окно -- там был запас.
-    """
-    source = scenario.plan_source
-    run = scenario.latest
-    if not source or not run or len(source["windows"]) != scenario.hours:
-        return None
-    limit = scenario.wait_limit
-    spare = source.get("spare") or [False] * scenario.hours
-    rows = []
-    for h, label in enumerate(scenario.hour_labels):
-        before, after = source["windows"][h], scenario.windows[h]
-        p95_before = source["hourly_p95"][h]
-        p95_after = run.details["hourly"][h]["p95_wait"]
-        if after > before:
-            if spare[h]:
-                reason = (f"смена длится "
-                          f"{format_hours(scenario.shift_length)} ч: "
-                          f"сотрудник уже на месте")
-            elif p95_before > limit:
-                reason = "норматив нарушался"
-            elif h and source["hourly_p95"][h - 1] > limit:
-                previous = ("предыдущего часа" if scenario.hourly
-                            else "предыдущего интервала")
-                reason = f"очередь переходит из {previous}"
-            else:
-                reason = ("очередь из соседних часов" if scenario.hourly
-                          else "очередь из соседних интервалов")
-        elif after < before:
-            reason = "был запас"
-        else:
-            reason = ""
-        rows.append({"label": label, "before": before, "after": after,
-                     "p95_before": p95_before, "p95_after": p95_after,
-                     "reason": reason})
-    return rows
 
 
 # Столбцы выгрузки по интервалам. Тот же порядок понимает загрузка
@@ -949,13 +398,6 @@ def export_columns(scenario: Scenario) -> tuple:
         return EXPORT_COLUMNS
     return ("Интервал", f"Клиентов за {scenario.slot} мин",
             *EXPORT_COLUMNS[2:])
-
-
-def csv_number(value) -> str:
-    """Число для русского Excel: десятичная запятая, без пробелов."""
-    if value is None:
-        return ""
-    return f"{value:.2f}".replace(".", ",")
 
 
 @bp.route("/scenarios/<int:scenario_id>/export.csv")

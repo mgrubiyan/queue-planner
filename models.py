@@ -103,7 +103,7 @@ class Scenario(db.Model):
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.now)
     # Удалённый сценарий несколько минут можно вернуть (кнопка «Вернуть»
     # в сообщении об удалении), поэтому сначала он только помечается.
-    # Совсем он удаляется позже (app.purge_deleted).
+    # Совсем он удаляется позже (scenarios.purge_deleted).
     deleted_at = db.Column(db.DateTime)
 
     results = db.relationship(

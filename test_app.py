@@ -6,6 +6,7 @@ import tempfile
 import unittest
 
 import app as app_module
+import planning
 from models import Scenario, db
 
 
@@ -362,7 +363,7 @@ class AppTest(unittest.TestCase):
                       "15 чел/ч", text)
 
     def test_hour_ranges_merge_neighbours(self):
-        from app import hour_ranges
+        from explain import hour_ranges
         scenario_id = self.create(arrivals="1, 1, 1, 1, 1",
                                   windows="1, 1, 1, 1, 1")
         with self.app.app_context():
@@ -509,7 +510,7 @@ class AppTest(unittest.TestCase):
         # только KEEP_DELETED последних удалённых
         from unittest import mock
         ids = [self.create() for _ in range(4)]
-        with mock.patch("app.KEEP_DELETED", 2):
+        with mock.patch("scenarios.KEEP_DELETED", 2):
             for scenario_id in ids:
                 self.client.post(f"/scenarios/{scenario_id}/delete")
             self.client.get("/scenarios")
@@ -586,7 +587,7 @@ class AppTest(unittest.TestCase):
     def test_shortage_message_without_failing_hours(self):
         # Нарушение могло быть только на проверочной выборке: в этом
         # случае по основной все часы в норме, но сообщение должно быть.
-        from app import shortage_message
+        from explain import shortage_message
         scenario_id = self.create(max_windows="3")
         with self.app.app_context():
             scenario = db.session.get(Scenario, scenario_id)
@@ -598,7 +599,7 @@ class AppTest(unittest.TestCase):
     def test_shortage_when_exactly_max_windows_needed(self):
         # 105 чел/ч по 15 мин: по Эрлангу нужно ровно 30 окон -- это
         # «не меньше 30», а не «больше 30».
-        from app import shortage_message
+        from explain import shortage_message
         scenario_id = self.create(arrivals="105", windows="6",
                                   mean_service="15")
         with self.app.app_context():
@@ -615,7 +616,7 @@ class AppTest(unittest.TestCase):
                                  22: "окна", 25: "окон", 111: "окон"})
 
     def test_wait_shows_hidden_violation(self):
-        from app import format_wait
+        from formatting import format_wait
         self.assertEqual(format_wait(10.04, 10), "10,04")
         self.assertEqual(format_wait(10.004, 10), "10,004")
         self.assertEqual(format_wait(9.96, 10), "10,0")
@@ -641,7 +642,7 @@ class AppTest(unittest.TestCase):
     def test_one_planner_at_a_time(self):
         # Пока идёт чужой подбор, второй сразу получает объяснение,
         # а не занимает ещё один поток сервера.
-        from app import PLANNER_SLOT
+        from planning import PLANNER_SLOT
         source_id = self.create(windows="1, 1, 1")
         PLANNER_SLOT.acquire()
         try:
@@ -755,7 +756,7 @@ class AppTest(unittest.TestCase):
         plan_id = int(response.headers["Location"].rsplit("/", 1)[-1])
         with self.app.app_context():
             name = db.session.get(Scenario, plan_id).name
-        self.assertTrue(name.endswith(app_module.PLAN_SUFFIX))
+        self.assertTrue(name.endswith(planning.PLAN_SUFFIX))
         # После правки подобранное расписание -- обычный сценарий,
         # подбор для него снова доступен.
         self.client.post(f"/scenarios/{plan_id}/edit",
@@ -975,7 +976,7 @@ class StaleSourceTest(unittest.TestCase):
         self.ctx.pop()
 
     def check(self):
-        from app import planner_args, stale_source_message
+        from planning import planner_args, stale_source_message
         key = (self.scenario.id, self.scenario.created_at)
         args = planner_args(self.scenario)
         return lambda current: stale_source_message(current, key, args)
@@ -1010,7 +1011,7 @@ class StaleSourceTest(unittest.TestCase):
             return planner.plan_schedule(**args)
 
         before = db.session.scalar(db.select(db.func.count(Scenario.id)))
-        with mock.patch("app.plan_schedule", plan_and_edit):
+        with mock.patch("planning.plan_schedule", plan_and_edit):
             page = client.post("/scenarios/1/optimize",
                                follow_redirects=True)
         self.assertIn("изменили во время подбора",
@@ -1021,7 +1022,7 @@ class StaleSourceTest(unittest.TestCase):
     def test_shortage_with_small_spread_is_not_lower_bound(self):
         # При постоянном времени обслуживания формула Эрланга завышает
         # число окон: «не меньше N» было бы неправдой
-        from app import shortage_message
+        from explain import shortage_message
         self.scenario.arrivals = [120]
         self.scenario.windows = [11]
         self.scenario.mean_service = 4.0
@@ -1146,8 +1147,10 @@ class LimitsTest(unittest.TestCase):
         app = self.make_app(RATELIMIT_ENABLED=False)
         client = app.test_client()
         client.post("/scenarios/new", data={**VALID, "windows": "1, 1, 1"})
-        with mock.patch("app.scenario_limit_reached",
-                        side_effect=[False, True]):
+        # До подбора предел не достигнут, после -- достигнут
+        with mock.patch("app.scenario_limit_reached", return_value=False), \
+                mock.patch("planning.scenario_limit_reached",
+                           return_value=True):
             response = client.post("/scenarios/1/optimize")
         self.assertTrue(response.headers["Location"].endswith("/scenarios/1"))
         with app.app_context():
@@ -1155,7 +1158,7 @@ class LimitsTest(unittest.TestCase):
         self.assertEqual(count, 1)
 
     def test_planning_days_respects_budget(self):
-        from app import planning_days
+        from scenarios import planning_days
         app = self.make_app(RATELIMIT_ENABLED=False)
         with app.app_context():
             # Число дней сценария не важно: подбор ориентируется на общее
