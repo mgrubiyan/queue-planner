@@ -11,6 +11,7 @@ import threading
 import time
 
 from flask import Response, current_app, stream_with_context, url_for
+from werkzeug.exceptions import ServiceUnavailable
 
 from explain import shortage_message
 from models import Scenario, db
@@ -24,6 +25,10 @@ from scenarios import (LIMIT_MESSAGE, calculate, find_scenario, form_data,
 PLANNER_SLOT = threading.BoundedSemaphore(1)
 BUSY_MESSAGE = ("Сервер сейчас подбирает расписание для другого "
                 "пользователя. Попробуйте через минуту.")
+# Текст как у ошибки 503 в app.py: расчёты других пользователей
+# заняли сервер дольше, чем ждёт calculate() (CALC_WAIT)
+BUSY_CALC_MESSAGE = ("Сервер сейчас занят расчётами других "
+                     "пользователей. Попробуйте через минуту.")
 PLAN_SUFFIX = " (подобранное расписание)"
 
 
@@ -59,7 +64,10 @@ def plan_now(source: Scenario) -> Scenario:
         live_scenarios().where(Scenario.id == source.id)).first()
     problem = stale_source_message(current, key, args)
     if problem:
-        raise PlanRejected(problem, source_gone=current is None)
+        # Тот же номер мог достаться новому сценарию (created_at другой):
+        # исходного всё равно нет, вести на чужую страницу нельзя.
+        gone = current is None or current.created_at != key[1]
+        raise PlanRejected(problem, source_gone=gone)
     return save_plan(current, plan, time.perf_counter() - started)
 
 
@@ -219,6 +227,10 @@ def stream_plan(source: Scenario) -> Response:
             result = save_plan(current, value, time.perf_counter() - started)
             yield sse("done", {"url": url_for("main.detail",
                                               scenario_id=result.id)})
+        except ServiceUnavailable:
+            # calculate() не дождался очереди расчётов: это занятость,
+            # а не ошибка, -- без трейсбека в логе и с понятным текстом
+            yield sse("failed", {"message": BUSY_CALC_MESSAGE})
         except Exception:
             current_app.logger.exception("Ошибка подбора расписания")
             yield sse("failed", {"message": "Ошибка на сервере при подборе. "

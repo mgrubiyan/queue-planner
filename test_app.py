@@ -1019,6 +1019,43 @@ class StaleSourceTest(unittest.TestCase):
         self.assertEqual(
             db.session.scalar(db.select(db.func.count(Scenario.id))), before)
 
+    def test_replaced_source_redirects_to_list(self):
+        # Номер исходного сценария достался новому (другой created_at):
+        # после «исходный сценарий удалён» нельзя вести на чужую страницу
+        from datetime import datetime
+        from unittest import mock
+
+        import planner
+        client = self.app.test_client()
+
+        def plan_and_replace(**args):
+            db.session.execute(db.update(Scenario).where(
+                Scenario.id == 1).values(created_at=datetime(2000, 1, 1)))
+            db.session.commit()
+            return planner.plan_schedule(**args)
+
+        with mock.patch("planning.plan_schedule", plan_and_replace):
+            response = client.post("/scenarios/1/optimize")
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(response.location.endswith("/scenarios"))
+
+    def test_busy_calc_in_stream_is_not_server_error(self):
+        # calculate() не дождался очереди расчётов (abort(503)): в окне
+        # прогресса -- «сервер занят», а не «ошибка», и без трейсбека
+        from unittest import mock
+
+        from werkzeug.exceptions import ServiceUnavailable
+        client = self.app.test_client()
+        with mock.patch("planning.calculate",
+                        side_effect=ServiceUnavailable()), \
+                self.assertNoLogs(self.app.logger, level="ERROR"):
+            text = client.post("/scenarios/1/optimize",
+                               headers={"Accept": "text/event-stream"}
+                               ).get_data(as_text=True)
+        self.assertIn("event: failed", text)
+        self.assertIn("занят расчётами", text)
+        self.assertNotIn("Ошибка на сервере", text)
+
     def test_shortage_with_small_spread_is_not_lower_bound(self):
         # При постоянном времени обслуживания формула Эрланга завышает
         # число окон: «не меньше N» было бы неправдой
