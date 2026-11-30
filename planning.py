@@ -46,9 +46,9 @@ def plan_now(source: Scenario) -> Scenario:
     """
     if not PLANNER_SLOT.acquire(blocking=False):
         raise PlanRejected(BUSY_MESSAGE)
-    created_at = source.created_at
-    args = planner_args(source)
     try:
+        created_at = source.created_at
+        args = planner_args(source)
         started = time.perf_counter()
         plan = plan_schedule(**args)
     finally:

@@ -17,9 +17,9 @@ Flask app: discrete-event simulation of a service-window queue plus a schedule p
 
 ## Conventions and constraints
 - UI text, comments and docstrings are Russian; commits and PRs are English.
-- The coursework report quotes `app.py`, `models.py`, `forms.py` in full and line ranges `sim.py:122-141`, `planner.py:130-154`. Before the defence, avoid churn there; any change means re-syncing the report.
+- The coursework report quotes `app.py`, `models.py`, `forms.py` in full and line ranges `sim.py:122-141`, `planner.py:130-154`. Any change there means re-syncing the report (snapshot + listings) before the defence.
 - Keep `app.py` under ~500 lines (the methodology counts it as poor style otherwise).
 - Prod is 1 gunicorn process × 4 threads in a 600 MB container: one calculation and one planner run at a time (`CALC_SLOT`, `PLANNER_SLOT`); keep peak memory of `run_days` low.
 - Every calculation creates a new `Run`; runs are never edited.
-- PR #23 (per-browser scenario owners) is postponed until after the defence: don't merge it or build on it.
+- No per-browser scenario ownership before the defence (decided with the user).
 - PRs go against `main`, not stacked; no draft PRs.
