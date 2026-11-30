@@ -202,15 +202,10 @@ class Scenario(db.Model):
     def exponential_service(self) -> bool:
         return self.service_cv >= 1.0
 
-    @staticmethod
-    def _hours(minutes: int):
-        """Минуты -> часы: целое число, если часы целые."""
-        return minutes // 60 if minutes % 60 == 0 else minutes / 60
-
     @property
     def window_hours(self):
         """Окно-часы: сколько часов окна открыты за день."""
-        return self._hours(sum(self.windows) * self.slot)
+        return staffing.hours(sum(self.windows) * self.slot)
 
     @property
     def shift_slots(self) -> int:
@@ -221,7 +216,7 @@ class Scenario(db.Model):
     @property
     def shift_length(self):
         """Длина смены, ч (короче заданной, если короче рабочий день)."""
-        return self._hours(self.shift_slots * self.slot)
+        return staffing.hours(self.shift_slots * self.slot)
 
     @property
     def shift_starts(self) -> list:
@@ -254,7 +249,7 @@ class Scenario(db.Model):
     @property
     def paid_hours(self):
         """Оплачиваемые часы смен без сверхурочных."""
-        return self._hours(self.staff_count * self.shift_slots * self.slot)
+        return staffing.paid_hours(self.windows, self.shift_slots, self.slot)
 
     @property
     def plan_source(self):
@@ -297,11 +292,20 @@ class Run(db.Model):
         return json.loads(self.details_json)
 
     @cached_property
+    def worst_hour(self) -> int | None:
+        """Номер худшего интервала (по 95-му процентилю) или None."""
+        hourly = self.details["hourly"]
+        if not hourly:
+            return None
+        return max(range(len(hourly)), key=lambda h: hourly[h]["p95_wait"])
+
+    @cached_property
     def worst_hourly_p95(self) -> float:
         """Норматив проверяется по каждому интервалу, поэтому важен
         худший."""
-        hourly = self.details["hourly"]
-        return max((h["p95_wait"] for h in hourly), default=0.0)
+        if self.worst_hour is None:
+            return 0.0
+        return self.details["hourly"][self.worst_hour]["p95_wait"]
 
     def meets_limit(self) -> bool:
         return self.worst_hourly_p95 <= self.scenario.wait_limit
@@ -315,12 +319,10 @@ class Run(db.Model):
     @property
     def worst_hour_ci(self) -> float | None:
         """Погрешность процентиля в худшем часе."""
-        hourly = self.details["hourly"]
         errors = self.ci.get("hourly_p95")
-        if not hourly or not errors:
+        if self.worst_hour is None or not errors:
             return None
-        worst = max(range(len(hourly)), key=lambda h: hourly[h]["p95_wait"])
-        return errors[worst]
+        return errors[self.worst_hour]
 
     def near_limit(self) -> bool:
         """Худший час отличается от норматива меньше, чем на погрешность:

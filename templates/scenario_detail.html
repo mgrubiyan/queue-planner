@@ -3,6 +3,7 @@
 {% block title %}{{ scenario.name }}{% endblock %}
 
 {% block content %}
+{% set plan = scenario.plan_source %}
 <div class="page-head">
   <div>
     <a class="back" href="{{ url_for('main.scenario_list') }}">← Сценарии</a>
@@ -15,7 +16,7 @@
        title="Новый сценарий с теми же параметрами — чтобы изменить и сравнить">Копировать</a>
     {# Неизменённое подобранное расписание подбирать заново незачем:
        получилась бы точная копия (см. optimize в app.py). #}
-    {% if not scenario.plan_source %}
+    {% if not plan %}
     {# data-plan: static/planner.js показывает ход подбора в окне;
        без JavaScript форма отправляется обычным образом #}
     <form method="post" action="{{ url_for('main.optimize', scenario_id=scenario.id) }}"
@@ -36,7 +37,6 @@
   </div>
 </div>
 
-{% set plan = scenario.plan_source %}
 {% if plan and plan.shortage %}
   <div class="verdict verdict--bad verdict--note">{{ plan.shortage }}</div>
 {% endif %}
@@ -54,7 +54,7 @@
   {% set limit = scenario.wait_limit %}
   {% set worst = run.worst_hourly_p95 %}
   {% set p95s = details.hourly|map(attribute='p95_wait')|list %}
-  {% set worst_i = p95s.index(p95s|max) if p95s else none %}
+  {% set worst_i = run.worst_hour %}
   {% set ok = run.meets_limit() %}
   {# Шкала: худший час и норматив в одном масштабе, с запасом справа #}
   {% set scale = ([worst, limit]|max * 1.25) or 1 %}
@@ -145,7 +145,7 @@
   </div>
 
   {% if changes %}
-    {% set source = scenario.plan_source %}
+    {% set source = plan %}
     <h2>Что изменил подбор</h2>
     <p class="lead">
       Исходный сценарий «{{ source.name }}»: {{ source.paid_hours|num }}&nbsp;ч работы

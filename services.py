@@ -41,16 +41,22 @@ def run_days(arrivals, windows, mean_service, days,
     service_cv -- разброс времени обслуживания (см. sim.simulate)."""
     rates = [count / slot for count in arrivals]
     rng = Random(sample)
-    rows, overtimes = [], []
-    busy, unserved = 0.0, 0
+    # Клиенты каждого дня -- массив NumPy (приход, ожидание), а не кортеж
+    # Python на клиента: на крупном сценарии это сотни тысяч строк, и
+    # пик памяти расчёта меньше примерно на 70 МБ.
+    customers, day_numbers = [np.empty((0, 2))], [np.empty(0)]
+    overtimes, busy, unserved = [], 0.0, 0
     for day in range(days):
         res = simulate(rates, windows, mean_service, rng, service_cv, slot)
-        rows.extend((day, arrived, wait) for arrived, wait in res.customers)
+        today = np.array(res.customers, dtype=float).reshape(-1, 2)
+        customers.append(today)
+        day_numbers.append(np.full(len(today), day, dtype=float))
         busy += res.area_busy
         overtimes.append(res.overtime)
         unserved += res.unserved
-    frame = pd.DataFrame(rows, columns=["day", "arrival", "wait"],
-                         dtype=float)
+    table = np.concatenate(customers)
+    frame = pd.DataFrame({"day": np.concatenate(day_numbers),
+                          "arrival": table[:, 0], "wait": table[:, 1]})
     frame["hour"] = (frame["arrival"] // slot).astype(int)
     return Experiment(frame, days, len(rates), busy, overtimes, unserved,
                       slot)

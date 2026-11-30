@@ -16,8 +16,9 @@ from werkzeug.exceptions import ServiceUnavailable
 from explain import shortage_message
 from models import Scenario, db
 from planner import plan_schedule
-from scenarios import (LIMIT_MESSAGE, calculate, find_scenario, form_data,
-                       live_scenarios, planning_days, scenario_limit_reached)
+from scenarios import (BUSY_CALC_MESSAGE, LIMIT_MESSAGE, calculate,
+                       find_scenario, form_data, live_scenarios,
+                       planning_days, scenario_limit_reached)
 
 # Подбор занимает процессор на секунды. Одновременно идёт один подбор:
 # второй пользователь сразу получает объяснение, а сайт тем временем
@@ -25,10 +26,6 @@ from scenarios import (LIMIT_MESSAGE, calculate, find_scenario, form_data,
 PLANNER_SLOT = threading.BoundedSemaphore(1)
 BUSY_MESSAGE = ("Сервер сейчас подбирает расписание для другого "
                 "пользователя. Попробуйте через минуту.")
-# Текст как у ошибки 503 в app.py: расчёты других пользователей
-# заняли сервер дольше, чем ждёт calculate() (CALC_WAIT)
-BUSY_CALC_MESSAGE = ("Сервер сейчас занят расчётами других "
-                     "пользователей. Попробуйте через минуту.")
 PLAN_SUFFIX = " (подобранное расписание)"
 
 
@@ -49,7 +46,7 @@ def plan_now(source: Scenario) -> Scenario:
     """
     if not PLANNER_SLOT.acquire(blocking=False):
         raise PlanRejected(BUSY_MESSAGE)
-    key = (source.id, source.created_at)
+    created_at = source.created_at
     args = planner_args(source)
     try:
         started = time.perf_counter()
@@ -62,12 +59,10 @@ def plan_now(source: Scenario) -> Scenario:
     db.session.expire_all()
     current = db.session.scalars(
         live_scenarios().where(Scenario.id == source.id)).first()
-    problem = stale_source_message(current, key, args)
+    problem = stale_source_message(current, created_at, args)
     if problem:
-        # Тот же номер мог достаться новому сценарию (created_at другой):
-        # исходного всё равно нет, вести на чужую страницу нельзя.
-        gone = current is None or current.created_at != key[1]
-        raise PlanRejected(problem, source_gone=gone)
+        raise PlanRejected(problem,
+                           source_gone=source_gone(current, created_at))
     return save_plan(current, plan, time.perf_counter() - started)
 
 
@@ -161,7 +156,7 @@ def stream_plan(source: Scenario) -> Response:
     # запроса, и объекты из неё больше не подгружают связанные данные.
     # Поэтому в генераторе сценарий читается заново -- по id и времени
     # создания (id удалённого сценария SQLite может выдать новому).
-    source_key = (source.id, source.created_at)
+    source_id, created_at = source.id, source.created_at
 
     def on_progress(state):
         if stop.is_set():
@@ -219,8 +214,8 @@ def stream_plan(source: Scenario) -> Response:
             for _ in range(2):
                 time.sleep(0.15)
                 yield ": saving\n\n"
-            current = find_scenario(source_key[0])
-            problem = stale_source_message(current, source_key, args)
+            current = find_scenario(source_id)
+            problem = stale_source_message(current, created_at, args)
             if problem:
                 yield sse("failed", {"message": problem})
                 return
@@ -243,13 +238,19 @@ def stream_plan(source: Scenario) -> Response:
                              "X-Accel-Buffering": "no"})
 
 
-def stale_source_message(current, key, args):
+def source_gone(current, created_at) -> bool:
+    """Исходного сценария больше нет. Тот же номер мог достаться новому
+    сценарию (created_at другой): вести на чужую страницу нельзя."""
+    return current is None or current.created_at != created_at
+
+
+def stale_source_message(current, created_at, args):
     """Почему подобранное расписание нельзя сохранить (или None).
 
     Подбор шёл по параметрам, снятым до его начала. Если за это время
     исходный сценарий удалили или изменили, расписание к нему не подходит.
     """
-    if current is None or current.created_at != key[1]:
+    if source_gone(current, created_at):
         return "Исходный сценарий удалён, результат не сохранён."
     if planner_args(current) != args:
         return ("Исходный сценарий изменили во время подбора, результат "
