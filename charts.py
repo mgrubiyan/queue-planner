@@ -144,10 +144,6 @@ def hourly_chart(hourly: list, starts: list, limit: float,
     return _to_base64(fig)
 
 
-# Сколько времени после закрытия показывает график очереди, мин. При
-# перегрузке очередь дослуживается десятки часов, и на полной оси сам
-# рабочий день сжимается в узкую полосу. QUEUE_TAIL (из services) --
-# столько профиль очереди и хранится.
 def clock_label(hour: float) -> str:
     """Время суток в часах -> подпись оси: 9.25 -> «9:15». Через целые
     минуты, чтобы 9.9999 не стало «9:60»."""
@@ -155,6 +151,10 @@ def clock_label(hour: float) -> str:
     return f"{minutes // 60}:{minutes % 60:02d}"
 
 
+# Сколько времени после закрытия показывает график очереди, мин. При
+# перегрузке очередь дослуживается десятки часов, и на полной оси сам
+# рабочий день сжимается в узкую полосу. QUEUE_TAIL (из services) --
+# столько профиль очереди и хранится.
 def duration(minutes: float) -> str:
     """95.0 -> '95 мин', 5880.0 -> '98,0 ч' (как в строке «Сверхурочно»)."""
     if minutes >= QUEUE_TAIL:
@@ -253,6 +253,15 @@ def short_label(name: str, width: int = 30, lines: int = 2) -> str:
     return "\n".join(parts)
 
 
+def series_label(name: str, number: int, width: int = 30,
+                 lines: int = 2) -> str:
+    """Подпись сценария на графике. Название из одних эмодзи рисовать
+    нечем -- тогда «сценарий N» (N -- строка таблицы)."""
+    label = short_label(name, width, lines) or f"сценарий {number}"
+    # Подпись с «_» в начале matplotlib в легенду не берёт
+    return " " + label if label.startswith("_") else label
+
+
 # Линии сценариев на графике по часам: различимы и на светлом, и на
 # тёмном фоне; к цвету добавлен свой маркер -- различие не только цветом.
 # Оранжевого нет: им нарисован норматив.
@@ -270,13 +279,8 @@ def compare_hourly_chart(names: list, starts: list, p95: list,
     x = range(len(starts))
     for i, (name, values) in enumerate(zip(names, p95)):
         color, marker = LINE_STYLES[i % len(LINE_STYLES)]
-        # Подпись с «_» в начале matplotlib в легенду не берёт, пустую
-        # (название из одних эмодзи) -- тоже
-        label = short_label(name, 40) or f"сценарий {i + 1}"
-        if label.startswith("_"):
-            label = " " + label
         ax.plot(x, values, color=color, marker=marker, markersize=4,
-                linewidth=1.6, label=label)
+                linewidth=1.6, label=series_label(name, i + 1, 40))
     if limit is not None:
         ax.axhline(limit, color=LIMIT_COLOR, linestyle="--",
                    label=f"норматив {limit:g} мин")
@@ -317,7 +321,8 @@ def compare_chart(names: list, p95: list, costs: list,
         left.text(limit, 1.01, f"норматив {limit:g} мин",
                   transform=left.get_xaxis_transform(), ha="center",
                   va="bottom", fontsize=8, color=LIMIT_COLOR)
-    left.set_yticks(list(y), [short_label(n) for n in names])
+    left.set_yticks(list(y), [series_label(n, i + 1)
+                              for i, n in enumerate(names)])
     # Названия вводят пользователи: «$» в них -- обычный символ, а не
     # начало формулы matplotlib (иначе «$\foo$» уронил бы страницу).
     for label in left.get_yticklabels():

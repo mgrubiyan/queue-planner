@@ -118,15 +118,17 @@ def shortage_message(source: Scenario, hourly_p95) -> str:
 
 def plan_origin(scenario: Scenario) -> Scenario | None:
     """Исходный сценарий подобранного расписания -- для ссылки на него
-    и кнопки «Сравнить с исходным». None, если его удалили или у снимка
-    нет номера (подобран до появления ссылки). Тот же номер мог достаться
-    новому сценарию, поэтому сверяется и время создания."""
+    и кнопки «Сравнить с исходным». None, если его удалили, изменили
+    (каждое изменение -- новый расчёт) или у снимка нет номера (подобран
+    до появления ссылки). Тот же номер мог достаться новому сценарию,
+    поэтому сверяется и время создания."""
     source = scenario.plan_source
     if not source or "id" not in source:
         return None
     current = find_scenario(source["id"])
-    if current is None or (current.created_at.isoformat()
-                           != source.get("created_at")):
+    if (current is None or current.latest is None
+            or current.created_at.isoformat() != source.get("created_at")
+            or current.latest.id != source.get("run_id")):
         return None
     return current
 

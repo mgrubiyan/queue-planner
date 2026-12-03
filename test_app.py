@@ -612,6 +612,18 @@ class AppTest(unittest.TestCase):
         self.assertNotIn(f'href="/scenarios/{source_id}"', page)
         self.assertIn("«Тестовый пункт»", page)
 
+    def test_planned_page_drops_link_to_edited_source(self):
+        source_id = self.create(windows="1, 1, 1")
+        response = self.client.post(f"/scenarios/{source_id}/optimize")
+        new_id = int(response.headers["Location"].rsplit("/", 1)[-1])
+        self.client.post(f"/scenarios/{source_id}/edit",
+                         data={**VALID, "windows": "4, 4, 4"})
+        page = self.client.get(f"/scenarios/{new_id}").get_data(as_text=True)
+        # Исходный уже другой: сравнение с ним ничего не скажет о подборе
+        self.assertNotIn("Сравнить с исходным", page)
+        self.assertNotIn(f'href="/scenarios/{source_id}"', page)
+        self.assertIn("до и после подбора", page)
+
     def test_optimize_respects_room(self):
         # 40 чел/ч по 4 мин -- нужно хотя бы 3 окна, а в помещении 2.
         source_id = self.create(windows="1, 1, 1", max_windows="2")
@@ -690,6 +702,14 @@ class AppTest(unittest.TestCase):
                             windows="2, 3")
         same = self.create(name="Та же смена")
         text = self.client.get(f"/compare?ids={first}&ids={other}").get_data(
+            as_text=True)
+        self.assertNotIn("Ожидание по часам у выбранных", text)
+        # Один интервал, но разный шаг: час и полчаса на одну точку
+        # не кладутся
+        half = self.create(name="Полчаса", arrivals="20", windows="2",
+                           slot_minutes="30")
+        hour = self.create(name="Час", arrivals="20", windows="2")
+        text = self.client.get(f"/compare?ids={half}&ids={hour}").get_data(
             as_text=True)
         self.assertNotIn("Ожидание по часам у выбранных", text)
         # «$» в легенде графика по часам -- не формула
@@ -879,6 +899,20 @@ class AppTest(unittest.TestCase):
             10)).decode("utf-8")
         for label in ("_b", "сценарий 2", "Касса"):
             self.assertIn(label, svg)
+        # И на основном графике сравнения у такой полосы есть подпись
+        svg = base64.b64decode(charts.compare_chart(
+            ["🎄", "Касса"], [1, 2], [100, 200], [None, None])).decode()
+        self.assertIn("сценарий 1", svg)
+
+    def test_compare_tells_same_names_apart(self):
+        first = self.create(name="Пункт")
+        second = self.create(name="Пункт", windows="3, 3, 3")
+        with self.app.app_context():
+            date = db.session.get(Scenario, first).created_at
+        page = self.client.get(f"/compare?ids={first}&ids={second}")
+        svg = base64.b64decode(re.findall(
+            r'base64,([^"]+)', page.get_data(as_text=True))[-1]).decode()
+        self.assertIn(f"{date:%d.%m %H:%M} · Пункт", svg)
 
     def test_charts_follow_dark_theme(self):
         import charts

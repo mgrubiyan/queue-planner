@@ -444,13 +444,16 @@ def compare():
     if chosen:
         limits = {s.wait_limit for s in chosen}
         limit = limits.pop() if len(limits) == 1 else None
+        # Одинаковые названия (копии демо) различаются датой, как в таблице
         names = [s.name for s in chosen]
+        names = [f"{s.created_at:%d.%m %H:%M} · {s.name}"
+                 if names.count(s.name) > 1 else s.name for s in chosen]
         image = charts.compare_chart(
             names, [s.latest.worst_hourly_p95 for s in chosen],
             [s.latest.cost_per_day for s in chosen],
             [s.latest.worst_hour_ci for s in chosen], limit)
         # По часам -- только если часы работы и шаг у всех одинаковые
-        if len(chosen) > 1 and len({tuple(s.slot_starts)
+        if len(chosen) > 1 and len({(s.slot, tuple(s.slot_starts))
                                     for s in chosen}) == 1:
             hourly = charts.compare_hourly_chart(
                 names, chosen[0].slot_starts,
