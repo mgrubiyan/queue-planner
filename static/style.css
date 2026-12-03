@@ -458,6 +458,8 @@ h3 { color: var(--ink); }
   white-space: nowrap; cursor: help;
 }
 .card__value .ci { font-size: 0.56em; font-weight: 500; margin-left: 2px; }
+/* «Что изменил подбор»: три итога -- ожидание, затраты, часы */
+.cards--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 16px; }
 
 /* ---------- День по часам ----------
    Таблица «вывернута»: часы -- столбцы, показатели -- строки. Так день
@@ -943,6 +945,7 @@ h3 { color: var(--ink); }
   .hero h1 { font-size: 32px; }
   .hero p { font-size: 16px; }
   .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cards--3 { grid-template-columns: minmax(0, 1fr); }
   .card { padding: 12px 14px; }
   .card__value { font-size: 20px; }
   .verdict--main { padding: 16px; }

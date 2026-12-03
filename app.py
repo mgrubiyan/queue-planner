@@ -20,7 +20,7 @@ from sqlalchemy.exc import OperationalError
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 import charts
-from explain import overload_note, plan_changes
+from explain import overload_note, plan_changes, plan_origin
 from formatting import csv_number, format_hours, format_number, format_wait
 from forms import MAX_ARRIVALS, MAX_HOURS, ActionForm, ScenarioForm
 from models import Scenario, db, upgrade_schema
@@ -261,6 +261,7 @@ def detail(scenario_id: int):
     return render_template("scenario_detail.html", scenario=scenario,
                            run=run, images=images,
                            changes=plan_changes(scenario),
+                           origin=plan_origin(scenario),
                            overload=overload_note(scenario),
                            action_form=ActionForm())
 

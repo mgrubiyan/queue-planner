@@ -577,6 +577,41 @@ class AppTest(unittest.TestCase):
         self.assertIn("Что изменил подбор", page)
         self.assertIn("норматив нарушался", page)
 
+    def test_planned_page_links_source(self):
+        source_id = self.create(windows="1, 1, 1")
+        response = self.client.post(f"/scenarios/{source_id}/optimize")
+        new_id = int(response.headers["Location"].rsplit("/", 1)[-1])
+        page = self.client.get(f"/scenarios/{new_id}").get_data(as_text=True)
+        # Итог подбора сразу под вердиктом: окон стало больше -- дороже
+        self.assertIn("до и после подбора", page)
+        self.assertRegex(page, r'card__value">\+')
+        self.assertIn(f'href="/scenarios/{source_id}">«Тестовый пункт»</a>',
+                      page)
+        self.assertIn(f'href="/compare?ids={source_id}&amp;ids={new_id}"',
+                      page)
+
+        # Снимок без номера (подобран до появления ссылки) -- без ссылки
+        with self.app.app_context():
+            plan = db.session.get(Scenario, new_id)
+            snapshot = plan.plan_source
+            plan.plan_source = {k: v for k, v in snapshot.items()
+                                if k not in ("id", "created_at")}
+            db.session.commit()
+        page = self.client.get(f"/scenarios/{new_id}").get_data(as_text=True)
+        self.assertNotIn("Сравнить с исходным", page)
+        self.assertIn("до и после подбора", page)
+
+        # Исходный удалён -- ни ссылки, ни кнопки, итог остаётся
+        with self.app.app_context():
+            plan = db.session.get(Scenario, new_id)
+            plan.plan_source = snapshot
+            db.session.commit()
+        self.client.post(f"/scenarios/{source_id}/delete")
+        page = self.client.get(f"/scenarios/{new_id}").get_data(as_text=True)
+        self.assertNotIn("Сравнить с исходным", page)
+        self.assertNotIn(f'href="/scenarios/{source_id}"', page)
+        self.assertIn("«Тестовый пункт»", page)
+
     def test_optimize_respects_room(self):
         # 40 чел/ч по 4 мин -- нужно хотя бы 3 окна, а в помещении 2.
         source_id = self.create(windows="1, 1, 1", max_windows="2")

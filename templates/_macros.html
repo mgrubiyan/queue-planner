@@ -19,6 +19,12 @@
   {%- else -%}{{ many }}{%- endif -%}
 {%- endmacro %}
 
+{# Разница со знаком: «+3 991», «−8,4», «0» #}
+{% macro signed(value, digits=1) -%}
+  {%- if value|round(digits) > 0 %}+{% elif value|round(digits) < 0 %}−{% endif -%}
+  {{ (value|abs)|num(digits) }}
+{%- endmacro %}
+
 {% macro render_field(field, wide=false) %}
   <div class="field{% if wide %} field--wide{% endif %}{% if field.errors %} field--error{% endif %}">
     {{ field.label }}

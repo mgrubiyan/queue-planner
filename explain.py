@@ -4,6 +4,7 @@ from forms import plural
 from formatting import format_hours, format_number
 from models import Scenario
 from planner import MAX_WINDOWS, initial_schedule
+from scenarios import find_scenario
 from staffing import clock
 
 
@@ -113,6 +114,21 @@ def shortage_message(source: Scenario, hourly_p95) -> str:
     else:
         text += " Нужно больше окон, чем есть в помещении."
     return text + " Показано лучшее найденное расписание."
+
+
+def plan_origin(scenario: Scenario) -> Scenario | None:
+    """Исходный сценарий подобранного расписания -- для ссылки на него
+    и кнопки «Сравнить с исходным». None, если его удалили или у снимка
+    нет номера (подобран до появления ссылки). Тот же номер мог достаться
+    новому сценарию, поэтому сверяется и время создания."""
+    source = scenario.plan_source
+    if not source or "id" not in source:
+        return None
+    current = find_scenario(source["id"])
+    if current is None or (current.created_at.isoformat()
+                           != source.get("created_at")):
+        return None
+    return current
 
 
 def plan_changes(scenario: Scenario) -> list | None:
