@@ -1,4 +1,5 @@
 """Тесты веб-приложения через тестовый клиент Flask."""
+import base64
 import os
 import re
 import sqlite3
@@ -792,6 +793,43 @@ class AppTest(unittest.TestCase):
         self.assertEqual(long.count("\n"), 1)
         self.assertTrue(long.endswith("…"))
         self.assertLessEqual(max(len(x) for x in long.split("\n")), 30)
+
+    def test_chart_labels_drop_emoji(self):
+        # В шрифте графиков эмодзи нет: вместо них были бы пустые квадраты
+        from charts import short_label
+        self.assertEqual(short_label("Почта 📮 отделение 🎄"),
+                         "Почта отделение")
+        self.assertEqual(short_label("Филиал № 3 — «Север»"),
+                         "Филиал № 3 — «Север»")
+
+    def test_charts_follow_dark_theme(self):
+        import charts
+        svg = base64.b64decode(charts.queue_chart(
+            [1.0] * 200, 9, 3)).decode("utf-8")
+        self.assertIn("prefers-color-scheme: dark", svg)
+        # Ни одного цвета, который тёмная тема не подменяет: текст без
+        # явного цвета был бы чёрным на тёмной панели
+        drawn = svg.split("</style>", 1)[1]
+        self.assertNotIn("fill: #000000", drawn)
+        self.assertIn(f"fill: {charts.TEXT_COLOR}", drawn)  # заголовок
+
+    def test_short_day_axis_in_minutes(self):
+        # День в один час: деления «9:15», а не дробные часы «9.2»
+        import charts
+        svg = base64.b64decode(charts.queue_chart(
+            [1.0] * 100, 9, 1)).decode("utf-8")
+        self.assertIn("<!-- 9:15 -->", svg)
+        self.assertNotIn("<!-- 9.2 -->", svg)
+
+    def test_window_hours_plural(self):
+        for arrivals, windows, words in (
+                ("20, 40, 20", "2, 3, 2", "всего 7 окно-часов"),
+                ("20", "1", "всего 1 окно-час"),
+                ("20, 20", "1, 1", "всего 2 окно-часа")):
+            scenario_id = self.create(arrivals=arrivals, windows=windows)
+            text = self.client.get(f"/scenarios/{scenario_id}").get_data(
+                as_text=True)
+            self.assertIn(words, text)
 
     def test_demo(self):
         response = self.client.post("/demo")

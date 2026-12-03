@@ -103,7 +103,7 @@ class SlotAppTest(unittest.TestCase):
         self.assertIn('<th scope="col">08:30</th>', text)
         self.assertIn("По интервалам", text)
         self.assertIn("Шаг таблицы", text)
-        self.assertIn("всего 7,5 окно-часов", text)
+        self.assertIn("всего 7,5 окно-часа", text)  # как «7,5 часа»
         self.assertIn('data-slot="30"', text)
 
     def test_edit_form_keeps_slot_and_minutes(self):

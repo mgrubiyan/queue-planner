@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import error_margin, day_table %}
+{% from "_macros.html" import error_margin, day_table, plural %}
 {% block title %}{{ scenario.name }}{% endblock %}
 
 {% block content %}
@@ -204,7 +204,7 @@
       {# Смены на шкале дня (столбец -- интервал); то же самое текстом --
          в списке ниже #}
       <div class="gantt-wrap" aria-hidden="true">
-        <div class="gantt" style="--hours: {{ scenario.hours }}">
+        <div class="gantt" style="--hours: {{ scenario.hours }}; --slot: {{ scenario.slot }}">
           <span></span>
           {% for tick in scenario.ticks %}
             <span class="gantt__tick">{{ tick }}</span>
@@ -219,7 +219,7 @@
     <dl class="params">
       {% if scenario.shift_slots > 1 %}
         <dt>Смены по {{ scenario.shift_length|hours }}&nbsp;ч</dt>
-        <dd>{% for count, period in scenario.shifts %}{{ count }}&nbsp;чел. {{ period }}{% if not loop.last %}; {% endif %}{% endfor %}</dd>
+        <dd>{% for count, period in scenario.shifts %}<span class="nowrap">{{ count }}&nbsp;чел. {{ period }}</span>{% if not loop.last %}; {% endif %}{% endfor %}</dd>
       {% else %}
         <dt>Почасовой график</dt>
         <dd>оплачивается каждый час работы окна</dd>
@@ -300,7 +300,7 @@
     <dt>Поток по интервалам, клиентов за {{ scenario.slot }} мин</dt><dd>{{ scenario.arrivals|join(', ') }}</dd>
     <dt>Окна по интервалам</dt>
   {% endif %}
-  <dd>{{ scenario.windows|join(', ') }} (всего {{ scenario.window_hours|hours }} окно-часов)</dd>
+  <dd>{{ scenario.windows|join(', ') }} (всего {{ scenario.window_hours|hours }} {{ plural(scenario.window_hours, "окно-час", "окно-часа", "окно-часов") }})</dd>
   <dt>Окон в помещении</dt><dd>{{ scenario.max_windows }}</dd>
   <dt>Длина смены</dt>
   <dd>

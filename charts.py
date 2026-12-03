@@ -12,8 +12,10 @@ import base64
 import io
 import textwrap
 
+from matplotlib.colors import same_color
 from matplotlib.figure import Figure
-from matplotlib.ticker import FuncFormatter, MaxNLocator
+from matplotlib.text import Text
+from matplotlib.ticker import FuncFormatter, MaxNLocator, MultipleLocator
 
 from formatting import format_number
 from services import QUEUE_TAIL
@@ -26,6 +28,33 @@ LIMIT_COLOR = "#d9590b"
 TEXT_COLOR = "#1a2333"
 MUTED_COLOR = "#556070"
 BORDER_COLOR = "#c5ccd6"
+# Цвета, которые matplotlib берёт сам: подписи легенды и общий заголовок
+# (чёрный), фон и рамка легенды.
+DEFAULT_TEXT = "#000000"
+LEGEND_BG = "#ffffff"
+LEGEND_EDGE = "#cccccc"
+
+# Тёмная тема. График -- картинка <img>, стили страницы на неё не
+# действуют, поэтому SVG переключает цвета сам: в него встраивается
+# <style> с @media (prefers-color-scheme: dark), который подменяет
+# цвета, записанные matplotlib в атрибутах style. Фон у SVG прозрачный,
+# его даёт панель .chart-wrap -- светлая или тёмная, как вся страница.
+DARK_COLORS = {
+    TEXT_COLOR: "#dde3ec",
+    DEFAULT_TEXT: "#dde3ec",
+    MUTED_COLOR: "#8f9bac",
+    BORDER_COLOR: "#3b475a",
+    LEGEND_EDGE: "#3b475a",
+    LEGEND_BG: "#151d29",
+    P95_COLOR: "#7fb0f0",   # светлее среднего, как в светлой теме -- темнее
+    MEAN_COLOR: "#34507a",
+    LIMIT_COLOR: "#f07a33",
+}
+DARK_RULES = "".join(
+    f'[style*="{prop}: {light}"] {{ {prop}: {dark} !important; }}'
+    for light, dark in DARK_COLORS.items() for prop in ("fill", "stroke"))
+DARK_STYLE = ("<style>@media (prefers-color-scheme: dark) "
+              f"{{{DARK_RULES}}}</style>")
 
 
 def _style(ax) -> None:
@@ -42,11 +71,20 @@ def _style(ax) -> None:
 def _to_base64(fig: Figure) -> str:
     for ax in fig.axes:
         _style(ax)
+    # Текст без явного цвета (легенда, общий заголовок) matplotlib пишет
+    # в SVG без цвета, то есть чёрным, и тёмная тема его не находит
+    for text in fig.findobj(Text):
+        if same_color(text.get_color(), "black"):
+            text.set_color(TEXT_COLOR)
     buffer = io.BytesIO()
     # Date=None: без даты создания, одинаковые данные -- одинаковый файл.
-    fig.savefig(buffer, format="svg", bbox_inches="tight",
+    fig.savefig(buffer, format="svg", bbox_inches="tight", transparent=True,
                 metadata={"Date": None})
-    return base64.b64encode(buffer.getvalue()).decode("ascii")
+    svg = buffer.getvalue().decode("utf-8")
+    # <style> -- сразу после открывающего тега <svg ...>
+    tag_end = svg.index(">", svg.index("<svg")) + 1
+    svg = svg[:tag_end] + DARK_STYLE + svg[tag_end:]
+    return base64.b64encode(svg.encode("utf-8")).decode("ascii")
 
 
 def _error_bars(errors: list, values: list) -> list:
@@ -140,6 +178,13 @@ def queue_chart(queue: list, open_hour: float, hours: int,
     ax.set_xlabel("время суток, ч")
     ax.set_ylabel("человек в очереди")
     ax.set_ylim(bottom=0)  # при пустой очереди ось не уходит в минус
+    # Короткий день (час-два): деления по 15 или 30 мин с подписями
+    # «9:30», а не дробные часы «9.2»
+    day = hours * slot / 60
+    if day <= 4:
+        ax.xaxis.set_major_locator(MultipleLocator(0.25 if day <= 2 else 0.5))
+        ax.xaxis.set_major_formatter(FuncFormatter(
+            lambda x, _: f"{int(x)}:{round(x % 1 * 60):02d}"))
     ax.set_title("Средняя длина очереди")
     ax.grid(alpha=0.3)
     ax.legend(fontsize=8)
@@ -174,10 +219,20 @@ def histogram_chart(histogram: dict, share_waiting: float):
     return _to_base64(fig)
 
 
+def drawable(name: str) -> str:
+    """Название без эмодзи: в шрифте графиков их нет, и вместо них
+    рисовались бы пустые квадраты. Эмодзи лежат за пределами основной
+    плоскости Юникода; вариационный селектор и «склейка» (ZWJ) без них
+    не нужны."""
+    kept = "".join(ch for ch in name if ord(ch) <= 0xFFFF
+                   and ch not in "\ufe0f\u200d")
+    return " ".join(kept.split())
+
+
 def short_label(name: str, width: int = 30, lines: int = 2) -> str:
     """Длинное название -- в две строки, дальше обрезается: иначе подписи
     съедают весь график (полное название -- в таблице под ним)."""
-    parts = textwrap.wrap(name, width) or [""]
+    parts = textwrap.wrap(drawable(name), width) or [""]
     if len(parts) > lines:
         last = parts[lines - 1][:width - 1].rstrip()
         parts = parts[:lines - 1] + [last + "…"]
@@ -215,6 +270,11 @@ def compare_chart(names: list, p95: list, costs: list,
     left.invert_yaxis()
     left.set_xlabel("худший интервал: 95 % ждут не дольше, мин")
     left.grid(axis="x", alpha=0.3)
+    # При перегрузке процентиль доходит до сотен тысяч минут: числа
+    # с пробелами и не больше пяти делений, иначе подписи слипаются
+    left.xaxis.set_major_formatter(
+        FuncFormatter(lambda x, _: format_number(x, 0)))
+    left.xaxis.set_major_locator(MaxNLocator(nbins=5))
     right.barh(list(y), costs, height=0.6, color=MEAN_COLOR)
     right.set_yticks(list(y), [""] * len(names))
     right.invert_yaxis()
