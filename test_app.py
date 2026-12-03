@@ -669,6 +669,35 @@ class AppTest(unittest.TestCase):
         page = self.client.get(f"/compare?ids={scenario_id}")
         self.assertEqual(page.status_code, 200)
 
+    def test_compare_against_first(self):
+        # Старый сценарий -- первый, с ним сравниваются остальные
+        base = self.create(name="Было", windows="1, 1, 1")
+        more = self.create(name="Стало", windows="3, 3, 3")
+        text = self.client.get(f"/compare?ids={more}&ids={base}").get_data(
+            as_text=True)
+        self.assertLess(text.index(">Было</a>"), text.index(">Стало</a>"))
+        self.assertIn("с ним сравниваются остальные", text)
+        # Окон больше -- дороже (у исходного часть разницы съедают
+        # сверхурочные: очередь с одним окном расходится долго), ждут меньше
+        self.assertRegex(text, r'class="delta">\+\d')
+        self.assertRegex(text, r'class="delta">−[\d,]+&nbsp;мин')
+        # Часы работы одинаковые -- есть и график по часам
+        self.assertIn("Ожидание по часам у выбранных", text)
+
+    def test_compare_hourly_needs_same_hours(self):
+        first = self.create(name=r"Касса $\foo$")
+        other = self.create(name=r"Касса $x^$", arrivals="20, 40",
+                            windows="2, 3")
+        same = self.create(name="Та же смена")
+        text = self.client.get(f"/compare?ids={first}&ids={other}").get_data(
+            as_text=True)
+        self.assertNotIn("Ожидание по часам у выбранных", text)
+        # «$» в легенде графика по часам -- не формула
+        page = self.client.get(f"/compare?ids={first}&ids={same}")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("Ожидание по часам у выбранных",
+                      page.get_data(as_text=True))
+
     def test_compare_capped(self):
         from unittest import mock
         ids = [self.create(name=f"Пункт {n}") for n in range(3)]

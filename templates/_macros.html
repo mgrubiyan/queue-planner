@@ -118,7 +118,7 @@
         {% for s in scenarios %}
           {% set run = s.latest %}
           <tr>
-            <td>
+            <td class="name-cell">
               <a href="{{ url_for('main.detail', scenario_id=s.id) }}">{{ s.name }}</a>
               {# Одинаковые названия (демо, копии) различаются датой #}
               <span class="row-meta">{{ s.created_at.strftime('%d.%m.%Y %H:%M') }}</span>

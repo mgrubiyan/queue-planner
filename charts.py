@@ -239,6 +239,42 @@ def short_label(name: str, width: int = 30, lines: int = 2) -> str:
     return "\n".join(parts)
 
 
+# Линии сценариев на графике по часам: различимы и на светлом, и на
+# тёмном фоне; к цвету добавлен свой маркер -- различие не только цветом.
+# Оранжевого нет: им нарисован норматив.
+LINE_STYLES = [("#3b7dd8", "o"), ("#9b5de5", "s"), ("#2a9d8f", "^"),
+               ("#c9a227", "D"), ("#d1495b", "v"), ("#7a8699", "P")]
+
+
+def compare_hourly_chart(names: list, starts: list, p95: list,
+                         limit: float | None = None) -> str:
+    """95-й процентиль ожидания по часам для нескольких сценариев с
+    одинаковыми часами работы: видно, в какие часы один вариант лучше
+    другого. starts -- начало интервалов (минуты от полуночи)."""
+    fig = Figure(figsize=(10, 3.6))
+    ax = fig.subplots()
+    x = range(len(starts))
+    for i, (name, values) in enumerate(zip(names, p95)):
+        color, marker = LINE_STYLES[i % len(LINE_STYLES)]
+        ax.plot(x, values, color=color, marker=marker, markersize=4,
+                linewidth=1.6, label=short_label(name, 40))
+    if limit is not None:
+        ax.axhline(limit, color=LIMIT_COLOR, linestyle="--",
+                   label=f"норматив {limit:g} мин")
+    ax.set_xticks(list(x), tick_labels(starts))
+    ax.set_ylabel("95 % ждут не дольше, мин")
+    ax.set_ylim(bottom=0)
+    ax.yaxis.set_major_formatter(
+        FuncFormatter(lambda v, _: format_number(v, 0)))
+    ax.grid(axis="y", alpha=0.3)
+    ax.set_title("Ожидание по часам")
+    legend = ax.legend(fontsize=8, loc="upper center", ncols=2,
+                       bbox_to_anchor=(0.5, -0.12), frameon=False)
+    for text in legend.get_texts():
+        text.set_parse_math(False)  # «$» в названии -- не формула
+    return _to_base64(fig)
+
+
 def compare_chart(names: list, p95: list, costs: list,
                   errors: list | None = None,
                   limit: float | None = None) -> str:
