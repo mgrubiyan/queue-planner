@@ -58,16 +58,16 @@ def overload_note(scenario: Scenario) -> str | None:
         capacity = slot / service * open_
         unit = scenario.flow_unit
         windows = f"{open_} {plural(open_)}"
-        single = open_ % 10 == 1 and open_ % 100 != 11
         windows += f" (по {format_number(service)} мин на клиента)"
         example = (f" Например, в {scenario.hour_labels[h]} приходит в "
                    f"среднем {scenario.arrivals[h]} {unit}")
         if scenario.arrivals[h] * service > slot * open_:
-            serve = "успевает" if single else "успевают"
+            serve = plural(open_, ("успевает", "успевают", "успевают"))
             text += (f"{example}, а {windows} {serve} обслужить только "
                      f"около {format_number(capacity, 0)} {unit}.")
         else:
-            serve = "обслуживает" if single else "обслуживают"
+            serve = plural(open_, ("обслуживает", "обслуживают",
+                                   "обслуживают"))
             text += (f"{example}, и {windows} {serve} как раз "
                      f"{format_number(capacity, 0)} {unit}.")
     return text

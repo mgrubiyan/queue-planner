@@ -26,10 +26,10 @@ from forms import MAX_ARRIVALS, MAX_HOURS, ActionForm, ScenarioForm
 from models import Scenario, db, upgrade_schema
 from planner import MAX_WINDOWS
 from planning import PlanRejected, plan_now, stream_plan
-from scenarios import (LIMIT_MESSAGE, UNDO_WINDOW, all_scenarios,
-                       any_scenario, calculate, copy_data, fill_from_form,
-                       find_scenario, form_data, get_scenario,
-                       purge_deleted, scenario_limit_reached)
+from scenarios import (BUSY_CALC_MESSAGE, LIMIT_MESSAGE, UNDO_WINDOW,
+                       all_scenarios, any_scenario, calculate, copy_data,
+                       fill_from_form, find_scenario, form_data,
+                       get_scenario, purge_deleted, scenario_limit_reached)
 
 bp = Blueprint("main", __name__)
 
@@ -163,8 +163,7 @@ ERROR_MESSAGES = {
     429: "Слишком много запросов. Подождите минуту и попробуйте снова.",
     500: ("На сервере произошла ошибка. Попробуйте ещё раз, а если "
           "она повторится — откройте сценарий заново."),
-    503: ("Сервер сейчас занят расчётами других пользователей. "
-          "Попробуйте через минуту."),
+    503: BUSY_CALC_MESSAGE,
 }
 
 
@@ -346,31 +345,28 @@ def optimize(scenario_id: int):
     if not ActionForm().validate_on_submit():
         abort(400)
     live = "text/event-stream" in request.headers.get("Accept", "")
+
+    def reject(message: str):
+        """Отказ: окну прогресса -- текст с кодом 409, иначе сообщение
+        на странице сценария."""
+        if live:
+            return (message, 409,
+                    {"Content-Type": "text/plain; charset=utf-8"})
+        flash(message, "warning")
+        return redirect(url_for("main.detail", scenario_id=source.id))
+
     if source.plan_source:
         # Подбор зависит только от потока, обслуживания, норматива и
         # помещения -- не от текущих окон, поэтому для неизменённого
         # подобранного расписания он дал бы точную копию.
-        message = ("Это расписание уже подобрано. Чтобы подобрать заново, "
-                   "измените параметры сценария.")
-        if live:
-            return (message, 409,
-                    {"Content-Type": "text/plain; charset=utf-8"})
-        flash(message, "warning")
-        return redirect(url_for("main.detail", scenario_id=source.id))
+        return reject("Это расписание уже подобрано. Чтобы подобрать "
+                      "заново, измените параметры сценария.")
     if source.latest is None:
         # Подбор сравнивает с результатами исходного сценария.
-        message = ("Сначала рассчитайте сценарий: откройте «Изменить» "
-                   "и сохраните.")
-        if live:
-            return (message, 409,
-                    {"Content-Type": "text/plain; charset=utf-8"})
-        flash(message, "warning")
-        return redirect(url_for("main.detail", scenario_id=source.id))
-    if scenario_limit_reached(notify=not live):
-        if live:
-            return (LIMIT_MESSAGE, 409,
-                    {"Content-Type": "text/plain; charset=utf-8"})
-        return redirect(url_for("main.detail", scenario_id=source.id))
+        return reject("Сначала рассчитайте сценарий: откройте «Изменить» "
+                      "и сохраните.")
+    if scenario_limit_reached(notify=False):
+        return reject(LIMIT_MESSAGE)
     if live:
         return stream_plan(source)
     try:

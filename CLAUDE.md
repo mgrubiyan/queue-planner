@@ -1,0 +1,25 @@
+# queue-planner
+
+Flask app: discrete-event simulation of a service-window queue plus a schedule planner (coursework, «Языки и методы программирования»).
+
+## Commands
+- Install: `python3 -m venv .venv && .venv/bin/pip install -r requirements.txt` (CI uses Python 3.14).
+- Run locally: `flask --app app run` (DB in `instance/queue.db`; without `SECRET_KEY` a random key is used).
+- Tests: `python -m unittest -v` (~10 s). JS syntax, as in CI: `for f in static/*.js; do node --check "$f"; done`.
+- Style: `python -m pycodestyle --exclude=.venv,__pycache__ .` must stay clean.
+- Model check against Erlang C: `python validate.py` (~25 s).
+- Deploy: push to `main` → CI runs tests, then `deploy/deploy.sh` on the server via a restricted key (see `deploy/README.md`). Never deploy by hand from a session.
+
+## Layout
+- Pure model, no Flask: `sim.py` (event loop), `services.py` (many days → pandas), `planner.py`, `staffing.py` (shifts), `erlang.py`.
+- Web layer: `app.py` (routes only), `scenarios.py` (DB lookups, calc queue, limits), `planning.py` (plan in-request or as SSE), `explain.py`, `formatting.py`, `charts.py` (Matplotlib → SVG), `forms.py`, `models.py`.
+- `static/hours.js` (form editor), `static/planner.js` (plan progress dialog); no build step.
+
+## Conventions and constraints
+- UI text, comments and docstrings are Russian; commits and PRs are English.
+- The coursework report quotes `app.py`, `models.py`, `forms.py` in full and line ranges `sim.py:122-141`, `planner.py:130-154`. Any change there means re-syncing the report (snapshot + listings) before the defence.
+- Keep `app.py` under ~500 lines (the methodology counts it as poor style otherwise).
+- Prod is 1 gunicorn process × 4 threads in a 600 MB container: one calculation and one planner run at a time (`CALC_SLOT`, `PLANNER_SLOT`); keep peak memory of `run_days` low.
+- Every calculation creates a new `Run`; runs are never edited.
+- No per-browser scenario ownership before the defence (decided with the user).
+- PRs go against `main`, not stacked; no draft PRs.

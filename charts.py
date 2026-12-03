@@ -15,6 +15,7 @@ import textwrap
 from matplotlib.figure import Figure
 from matplotlib.ticker import FuncFormatter, MaxNLocator
 
+from formatting import format_number
 from services import QUEUE_TAIL
 
 # Цвета -- те же, что в static/style.css: синий (--ok) -- процентиль,
@@ -48,6 +49,13 @@ def _to_base64(fig: Figure) -> str:
     return base64.b64encode(buffer.getvalue()).decode("ascii")
 
 
+def _error_bars(errors: list, values: list) -> list:
+    """«Усы» погрешности [нижние, верхние]. Нижний не уходит ниже нуля:
+    ожидание не бывает отрицательным."""
+    upper = [e or 0.0 for e in errors]
+    return [[min(e, v) for e, v in zip(upper, values)], upper]
+
+
 def tick_labels(starts: list) -> list:
     """Подписи оси по началу интервалов (минуты от полуночи): «9:00»,
     «9:30». Если интервалов много, подписаны только целые часы."""
@@ -74,11 +82,7 @@ def hourly_chart(hourly: list, starts: list, limit: float,
     ax.bar([i - 0.2 for i in x], [h["mean_wait"] for h in hourly], 0.4,
            color=MEAN_COLOR, label="среднее")
     p95 = [h["p95_wait"] for h in hourly]
-    yerr = None
-    if errors:
-        upper = [e or 0.0 for e in errors]
-        # Нижний «ус» не уходит ниже нуля: ожидание не бывает отрицательным.
-        yerr = [[min(e, v) for e, v in zip(upper, p95)], upper]
+    yerr = _error_bars(errors, p95) if errors else None
     label = "95 % клиентов ждут не дольше"
     if yerr:
         label += " (± погрешность)"
@@ -102,12 +106,10 @@ def hourly_chart(hourly: list, starts: list, limit: float,
 # перегрузке очередь дослуживается десятки часов, и на полной оси сам
 # рабочий день сжимается в узкую полосу. QUEUE_TAIL (из services) --
 # столько профиль очереди и хранится.
-
-
 def duration(minutes: float) -> str:
     """95.0 -> '95 мин', 5880.0 -> '98,0 ч' (как в строке «Сверхурочно»)."""
     if minutes >= QUEUE_TAIL:
-        return f"{minutes / 60:.1f} ч".replace(".", ",")
+        return f"{format_number(minutes / 60)} ч"
     return f"{minutes:.0f} мин"
 
 
@@ -196,10 +198,7 @@ def compare_chart(names: list, p95: list, costs: list,
     fig = Figure(figsize=(10, 1.4 + 0.5 * len(names)))
     left, right = fig.subplots(1, 2)
     y = range(len(names))
-    xerr = None
-    if errors and any(errors):
-        upper = [e or 0.0 for e in errors]
-        xerr = [[min(e, v) for e, v in zip(upper, p95)], upper]
+    xerr = _error_bars(errors, p95) if errors and any(errors) else None
     left.barh(list(y), p95, height=0.6, color=P95_COLOR, xerr=xerr,
               capsize=3, error_kw={"ecolor": TEXT_COLOR, "elinewidth": 1})
     if limit is not None:
@@ -222,7 +221,7 @@ def compare_chart(names: list, p95: list, costs: list,
     right.set_xlabel("затраты на персонал, руб./день")
     # 12000 -> «12 000», как в таблицах на странице.
     right.xaxis.set_major_formatter(
-        FuncFormatter(lambda x, _: f"{x:,.0f}".replace(",", " ")))
+        FuncFormatter(lambda x, _: format_number(x, 0)))
     # Не больше пяти делений: «10 000 12 000 14 000» иначе слипаются.
     right.xaxis.set_major_locator(MaxNLocator(nbins=5))
     right.grid(axis="x", alpha=0.3)

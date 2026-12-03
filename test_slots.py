@@ -7,7 +7,7 @@ from models import Scenario, db
 from services import run_scenario
 from sim import simulate
 from staffing import clock, describe, paid_hours, shift_slots
-from test_app import VALID, create_app
+from test_app import TEST_CONFIG, VALID, close, create_app
 
 HALF = {**VALID, "open_hour": "8", "open_minute": "30", "slot_minutes": "30",
         "arrivals": "10, 20, 20, 20, 10, 10",
@@ -71,18 +71,11 @@ class SlotCoreTest(unittest.TestCase):
 
 class SlotAppTest(unittest.TestCase):
     def setUp(self):
-        self.app = create_app({
-            "TESTING": True,
-            "WTF_CSRF_ENABLED": False,
-            "RATELIMIT_ENABLED": False,
-            "SQLALCHEMY_DATABASE_URI": "sqlite://",
-        })
+        self.app = create_app(TEST_CONFIG)
         self.client = self.app.test_client()
 
     def tearDown(self):
-        with self.app.app_context():
-            db.session.remove()
-            db.engine.dispose()
+        close(self.app)
 
     def post(self, **overrides):
         return self.client.post("/scenarios/new", data={**HALF, **overrides})

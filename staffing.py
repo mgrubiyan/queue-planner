@@ -62,13 +62,16 @@ def cover(need, shift: int) -> list:
     return starts
 
 
+def hours(minutes: int):
+    """Минуты -> часы: целое число, если часы целые."""
+    return minutes // 60 if minutes % 60 == 0 else minutes / 60
+
+
 def paid_hours(windows, shift: int, slot: int = 60):
     """Оплачиваемые часы смен, нужных для расписания окон (без
-    сверхурочных). При смене в один интервал равны числу окно-часов.
-    Целое число, если часы целые."""
+    сверхурочных). При смене в один интервал равны числу окно-часов."""
     length = shift_length(shift, len(windows))
-    minutes = sum(cover(windows, length)) * length * slot
-    return minutes // 60 if minutes % 60 == 0 else minutes / 60
+    return hours(sum(cover(windows, length)) * length * slot)
 
 
 def describe(starts, shift: int, open_hour: int, slot: int = 60,

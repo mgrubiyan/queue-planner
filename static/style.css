@@ -255,7 +255,6 @@ h3 { color: var(--ink); }
 }
 .flash--success { background: var(--ok-soft); border-color: var(--ok-line); color: var(--ok-dark); }
 .flash--warning { background: var(--warn-soft); border-color: var(--warn-line); color: var(--warn); }
-.flash--error { background: var(--bad-soft); border-color: var(--bad-line); color: var(--bad); }
 .flash--undo { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .flash--undo form { margin: 0; }
 .flash--undo .btn { min-height: 36px; background: var(--surface); color: var(--ok-dark); border-color: var(--ok-line); }

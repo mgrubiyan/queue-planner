@@ -16,6 +16,20 @@ def create_app(config):
     return app_module.create_app({"SIM_DAYS": 20, **config})
 
 
+# Обычная конфигурация тестов: без CSRF и лимита запросов, БД в памяти.
+TEST_CONFIG = {"TESTING": True, "WTF_CSRF_ENABLED": False,
+               "RATELIMIT_ENABLED": False,
+               "SQLALCHEMY_DATABASE_URI": "sqlite://"}
+
+
+def close(app):
+    """Закрывает соединения с БД, иначе Python предупреждает
+    о незакрытых ресурсах."""
+    with app.app_context():
+        db.session.remove()
+        db.engine.dispose()
+
+
 VALID = {
     "name": "Тестовый пункт",
     "description": "",
@@ -32,20 +46,11 @@ VALID = {
 
 class AppTest(unittest.TestCase):
     def setUp(self):
-        self.app = create_app({
-            "TESTING": True,
-            "WTF_CSRF_ENABLED": False,
-            "RATELIMIT_ENABLED": False,
-            "SQLALCHEMY_DATABASE_URI": "sqlite://",  # БД в памяти
-        })
+        self.app = create_app(TEST_CONFIG)
         self.client = self.app.test_client()
 
     def tearDown(self):
-        # Закрываем соединения с БД в памяти, иначе Python предупреждает
-        # о незакрытых ресурсах.
-        with self.app.app_context():
-            db.session.remove()
-            db.engine.dispose()
+        close(self.app)
 
     def create(self, **overrides) -> int:
         response = self.client.post("/scenarios/new",
@@ -802,9 +807,7 @@ class CsrfFlowTest(unittest.TestCase):
         self.client = self.app.test_client()
 
     def tearDown(self):
-        with self.app.app_context():
-            db.session.remove()
-            db.engine.dispose()
+        close(self.app)
 
     def test_demo_button_then_pages_with_data(self):
         home = self.client.get("/").get_data(as_text=True)
@@ -878,15 +881,9 @@ class UpgradeSchemaTest(unittest.TestCase):
         conn.close()
 
     def make_app(self):
-        app = create_app({"TESTING": True, "WTF_CSRF_ENABLED": False,
-                          "RATELIMIT_ENABLED": False,
+        app = create_app({**TEST_CONFIG,
                           "SQLALCHEMY_DATABASE_URI": f"sqlite:///{self.path}"})
-
-        def close():
-            with app.app_context():
-                db.session.remove()
-                db.engine.dispose()
-        self.addCleanup(close)
+        self.addCleanup(close, app)
         return app
 
     def columns(self):
@@ -960,9 +957,7 @@ class StaleSourceTest(unittest.TestCase):
     или удалить, и тогда расписание к нему уже не подходит."""
 
     def setUp(self):
-        self.app = create_app({"TESTING": True, "WTF_CSRF_ENABLED": False,
-                               "RATELIMIT_ENABLED": False,
-                               "SQLALCHEMY_DATABASE_URI": "sqlite://"})
+        self.app = create_app(TEST_CONFIG)
         self.ctx = self.app.app_context()
         self.ctx.push()
         self.addCleanup(self.close)
@@ -977,9 +972,10 @@ class StaleSourceTest(unittest.TestCase):
 
     def check(self):
         from planning import planner_args, stale_source_message
-        key = (self.scenario.id, self.scenario.created_at)
+        created_at = self.scenario.created_at
         args = planner_args(self.scenario)
-        return lambda current: stale_source_message(current, key, args)
+        return lambda current: stale_source_message(current, created_at,
+                                                    args)
 
     def test_unchanged_source_saved(self):
         self.assertIsNone(self.check()(self.scenario))
@@ -1110,16 +1106,11 @@ class LimitsTest(unittest.TestCase):
     """Защита открытого сайта: лимит запросов, потолок, бюджет подбора."""
 
     def make_app(self, **config):
-        app = create_app({"TESTING": True, "WTF_CSRF_ENABLED": False,
-                          "SQLALCHEMY_DATABASE_URI": "sqlite://", **config})
-        self.addCleanup(self.close, app)
+        # Лимит запросов здесь включён: его и проверяют.
+        app = create_app({**TEST_CONFIG, "RATELIMIT_ENABLED": True,
+                          **config})
+        self.addCleanup(close, app)
         return app
-
-    @staticmethod
-    def close(app):
-        with app.app_context():
-            db.session.remove()
-            db.engine.dispose()
 
     def test_too_many_writes_get_429(self):
         client = self.make_app().test_client()
