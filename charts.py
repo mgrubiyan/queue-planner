@@ -12,8 +12,12 @@ import base64
 import io
 import textwrap
 
+from functools import cache
+
 from matplotlib.colors import same_color
 from matplotlib.figure import Figure
+from matplotlib.font_manager import FontProperties, findfont
+from matplotlib.ft2font import FT2Font
 from matplotlib.text import Text
 from matplotlib.ticker import FuncFormatter, MaxNLocator, MultipleLocator
 
@@ -126,7 +130,7 @@ def hourly_chart(hourly: list, starts: list, limit: float,
         label += " (± погрешность)"
     ax.bar([i + 0.2 for i in x], p95, 0.4, color=P95_COLOR, label=label,
            yerr=yerr, capsize=3,
-           error_kw={"ecolor": "#1d2733", "elinewidth": 1})
+           error_kw={"ecolor": TEXT_COLOR, "elinewidth": 1})
     ax.axhline(limit, color=LIMIT_COLOR, linestyle="--",
                label=f"норматив {limit:g} мин")
     ax.set_xticks(list(x), tick_labels([starts[h["hour"]] for h in hourly]))
@@ -144,6 +148,13 @@ def hourly_chart(hourly: list, starts: list, limit: float,
 # перегрузке очередь дослуживается десятки часов, и на полной оси сам
 # рабочий день сжимается в узкую полосу. QUEUE_TAIL (из services) --
 # столько профиль очереди и хранится.
+def clock_label(hour: float) -> str:
+    """Время суток в часах -> подпись оси: 9.25 -> «9:15». Через целые
+    минуты, чтобы 9.9999 не стало «9:60»."""
+    minutes = round(hour * 60)
+    return f"{minutes // 60}:{minutes % 60:02d}"
+
+
 def duration(minutes: float) -> str:
     """95.0 -> '95 мин', 5880.0 -> '98,0 ч' (как в строке «Сверхурочно»)."""
     if minutes >= QUEUE_TAIL:
@@ -183,8 +194,8 @@ def queue_chart(queue: list, open_hour: float, hours: int,
     day = hours * slot / 60
     if day <= 4:
         ax.xaxis.set_major_locator(MultipleLocator(0.25 if day <= 2 else 0.5))
-        ax.xaxis.set_major_formatter(FuncFormatter(
-            lambda x, _: f"{int(x)}:{round(x % 1 * 60):02d}"))
+        ax.xaxis.set_major_formatter(
+            FuncFormatter(lambda x, _: clock_label(x)))
     ax.set_title("Средняя длина очереди")
     ax.grid(alpha=0.3)
     ax.legend(fontsize=8)
@@ -219,13 +230,16 @@ def histogram_chart(histogram: dict, share_waiting: float):
     return _to_base64(fig)
 
 
+@cache
+def _glyphs() -> frozenset:
+    """Коды символов, которые есть в шрифте графиков (DejaVu Sans)."""
+    return frozenset(FT2Font(findfont(FontProperties())).get_charmap())
+
+
 def drawable(name: str) -> str:
-    """Название без эмодзи: в шрифте графиков их нет, и вместо них
-    рисовались бы пустые квадраты. Эмодзи лежат за пределами основной
-    плоскости Юникода; вариационный селектор и «склейка» (ZWJ) без них
-    не нужны."""
-    kept = "".join(ch for ch in name if ord(ch) <= 0xFFFF
-                   and ch not in "\ufe0f\u200d")
+    """Название без символов, которых нет в шрифте графиков (эмодзи
+    вроде 📮 или ⭐): вместо них рисовались бы пустые квадраты."""
+    kept = "".join(ch for ch in name if ord(ch) in _glyphs())
     return " ".join(kept.split())
 
 
@@ -256,8 +270,13 @@ def compare_hourly_chart(names: list, starts: list, p95: list,
     x = range(len(starts))
     for i, (name, values) in enumerate(zip(names, p95)):
         color, marker = LINE_STYLES[i % len(LINE_STYLES)]
+        # Подпись с «_» в начале matplotlib в легенду не берёт, пустую
+        # (название из одних эмодзи) -- тоже
+        label = short_label(name, 40) or f"сценарий {i + 1}"
+        if label.startswith("_"):
+            label = " " + label
         ax.plot(x, values, color=color, marker=marker, markersize=4,
-                linewidth=1.6, label=short_label(name, 40))
+                linewidth=1.6, label=label)
     if limit is not None:
         ax.axhline(limit, color=LIMIT_COLOR, linestyle="--",
                    label=f"норматив {limit:g} мин")

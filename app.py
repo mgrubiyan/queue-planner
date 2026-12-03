@@ -430,16 +430,16 @@ def export(scenario_id: int):
 def compare():
     scenarios = all_scenarios()
     chosen_ids = set(request.args.getlist("ids", type=int))
-    # От старых к новым: первым идёт исходный вариант, с ним сравниваются
-    # остальные (разница -- в таблице под каждым значением)
-    chosen = [s for s in reversed(scenarios)
-              if s.id in chosen_ids and s.latest]
+    chosen = [s for s in scenarios if s.id in chosen_ids and s.latest]
     # График растёт с каждым сценарием: без потолка один запрос
     # с сотнями id занимал бы сервер на секунды.
     too_many = len(chosen) > MAX_COMPARE
     if too_many:
         chosen = chosen[:MAX_COMPARE]
         chosen_ids = {s.id for s in chosen}
+    # От старых к новым: первым идёт исходный вариант, с ним сравниваются
+    # остальные (разница -- в таблице под каждым значением)
+    chosen.reverse()
     image = hourly = None
     if chosen:
         limits = {s.wait_limit for s in chosen}

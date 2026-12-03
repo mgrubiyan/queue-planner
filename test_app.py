@@ -708,6 +708,10 @@ class AppTest(unittest.TestCase):
         self.assertIn("не больше 2 сценариев", text)
         self.assertEqual(text.count('type="checkbox" name="ids"'), 3)
         self.assertEqual(text.count(" checked"), 2)
+        # Остаются самые новые из отмеченных, первым -- старший из них
+        self.assertNotIn(f'href="/scenarios/{ids[0]}"', text)
+        self.assertLess(text.index(f'href="/scenarios/{ids[1]}"'),
+                        text.index(f'href="/scenarios/{ids[2]}"'))
 
     def test_one_planner_at_a_time(self):
         # Пока идёт чужой подбор, второй сразу получает объяснение,
@@ -865,6 +869,16 @@ class AppTest(unittest.TestCase):
                          "Почта отделение")
         self.assertEqual(short_label("Филиал № 3 — «Север»"),
                          "Филиал № 3 — «Север»")
+        self.assertEqual(short_label("⭐ Касса ✅"), "Касса")
+
+    def test_hourly_compare_legend_keeps_every_line(self):
+        # Подписи из одних эмодзи или с «_» в начале matplotlib опускал
+        import charts
+        svg = base64.b64decode(charts.compare_hourly_chart(
+            ["_b", "🎄", "Касса"], [540, 600], [[1, 2], [2, 3], [3, 4]],
+            10)).decode("utf-8")
+        for label in ("_b", "сценарий 2", "Касса"):
+            self.assertIn(label, svg)
 
     def test_charts_follow_dark_theme(self):
         import charts
