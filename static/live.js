@@ -374,11 +374,12 @@
         // В innerHTML -- только числа; название зала -- через textContent
         const open = hall.openAt(t);
         const html =
-          `<span>открыто окон <b>${open}</b></span>` +
-          `<span>в очереди <b>${s.queue}</b></span>` +
-          `<span class="${s.late ? "bad" : ""}">ждали дольше ` +
-          `${day.limitText}&nbsp;мин <b>${s.late}</b></span>` +
-          `<span>обслужено <b>${s.served}</b></span>`;
+          `<span>открыто окон <b class="live__n-open">${open}</b></span>` +
+          `<span>в очереди <b class="live__n-queue">${s.queue}</b></span>` +
+          `<span class="${s.late ? "is-late" : ""}">ждали дольше ` +
+          `${day.limitText}&nbsp;мин <b class="live__n-count">${s.late}</b>` +
+          `</span><span>обслужено <b class="live__n-count">${s.served}</b>` +
+          "</span>";
         if (html !== hall.statsHtml) {
           hall.stats.innerHTML = html;
           hall.statsHtml = html;
@@ -454,6 +455,15 @@
         }
         next.maxQueue = Math.max(1, ...nextHalls.map((h) =>
           h.queue.reduce((m, q) => Math.max(m, q), 0)));
+        // Каждому числу -- место под самое длинное значение дня: строка
+        // не переносится заново, когда 9 сменяется на 10, и график под
+        // ней не прыгает
+        const digits = (n) => `${String(n).length}ch`;
+        hallsBox.style.setProperty("--live-open", digits(Math.max(
+          data.room, ...data.halls.flatMap((h) => h.windows))));
+        hallsBox.style.setProperty("--live-queue", digits(next.maxQueue));
+        hallsBox.style.setProperty("--live-count", digits(Math.max(
+          ...data.halls.map((h) => h.customers.length))));
         day = next;
         halls = nextHalls;
         hallsBox.replaceChildren(...elements);
