@@ -182,7 +182,9 @@
         const isOpen = w < open;
         const closing = !isOpen && busy.has(w);
         ctx.beginPath();
-        ctx.roundRect(x, g.boxTop, g.boxW, g.boxH, 6);
+        // roundRect нет в Safari до 16 и Firefox до 112
+        if (ctx.roundRect) ctx.roundRect(x, g.boxTop, g.boxW, g.boxH, 6);
+        else ctx.rect(x, g.boxTop, g.boxW, g.boxH);
         ctx.fillStyle = isOpen || closing ? colors.okSoft : colors.lineSoft;
         ctx.fill();
         ctx.setLineDash(closing ? [4, 3] : []);
@@ -333,8 +335,11 @@
     let colors = readColors();
     let dpr = 1;
     let started = false;
+    let raf = 0;
+    let width = 0;
 
     function resize() {
+      width = hallsBox.clientWidth;
       dpr = window.devicePixelRatio || 1;
       // У обоих залов одна высота -- по большему
       const heights = halls.map((hall) => hall.layout(hall.canvas.clientWidth));
@@ -352,23 +357,38 @@
     function render() {
       if (!day) return;
       const leaveMinutes = LEAVE_SECONDS * speed;
-      const smoothing = snap || reduceMotion.matches ? 1 : 0.22;
+      const jump = snap || reduceMotion.matches;
+      const smoothing = jump ? 1 : 0.22;
       for (const hall of halls) {
+        // После перемотки точки встают на места заново, а не летят
+        // с позиций другого момента дня
+        if (snap) {
+          hall.x.fill(NaN);
+          hall.y.fill(NaN);
+        }
         const s = hall.state(t, leaveMinutes);
         s.leaveMinutes = leaveMinutes;
-        hall.draw(t, s, colors, dpr, snap || reduceMotion.matches, smoothing);
+        hall.draw(t, s, colors, dpr, jump, smoothing);
+        // В innerHTML -- только числа; название зала -- через textContent
         const open = hall.openAt(t);
-        hall.stats.innerHTML =
+        const html =
           `<span>открыто окон <b>${open}</b></span>` +
           `<span>в очереди <b>${s.queue}</b></span>` +
           `<span class="${s.late ? "bad" : ""}">ждали дольше ` +
           `${day.limitText}&nbsp;мин <b>${s.late}</b></span>` +
           `<span>обслужено <b>${s.served}</b></span>`;
+        if (html !== hall.statsHtml) {
+          hall.stats.innerHTML = html;
+          hall.statsHtml = html;
+        }
       }
       snap = false;
-      clockLabel.textContent = clock(day.start + t);
-      clockLabel.dataset.after = t > day.length ? "после закрытия" : "";
+      const time = clock(day.start + t);
+      const after = t > day.length ? "после закрытия" : "";
+      clockLabel.textContent = time;
+      clockLabel.dataset.after = after;
       seek.value = String(Math.round(t));
+      seek.setAttribute("aria-valuetext", after ? `${time}, ${after}` : time);
     }
 
     function frame(now) {
@@ -382,11 +402,11 @@
         play.textContent = "↺ Сначала";
         return;
       }
-      requestAnimationFrame(frame);
+      raf = requestAnimationFrame(frame);
     }
 
     function start() {
-      if (!day) return;
+      if (!day || playing) return;
       if (t >= day.end) {
         t = 0;
         snap = true;
@@ -394,14 +414,13 @@
       playing = true;
       last = null;
       play.textContent = "❚❚ Пауза";
-      play.setAttribute("aria-pressed", "true");
-      requestAnimationFrame(frame);
+      raf = requestAnimationFrame(frame);
     }
 
     function stop() {
       playing = false;
+      cancelAnimationFrame(raf);
       play.textContent = "▶ Пуск";
-      play.setAttribute("aria-pressed", "false");
     }
 
     async function load(number) {
@@ -410,21 +429,27 @@
         const response = await fetch(`${url}?day=${number}`);
         if (!response.ok) throw new Error(response.status);
         const data = await response.json();
+        // Всё собирается в локальных переменных и подменяется в конце:
+        // при ошибке остаётся прежний день целиком
         const length = data.halls[0].windows.length * data.slot;
         const end = Math.max(length, ...data.halls.map((h) =>
           h.customers.reduce((m, c) => Math.max(m, c[2]), 0)));
-        day = {
+        const next = {
           ...data, length, end: Math.ceil(end),
           limitText: String(data.limit).replace(".", ","),
         };
-        hallsBox.replaceChildren();
-        halls = data.halls.map((h) => {
-          const element = template.content.firstElementChild.cloneNode(true);
-          hallsBox.append(element);
-          return new Hall(h, day, element);
-        });
-        for (const hall of halls) hall.queue = hall.queueByMinute(day.end);
-        day.maxQueue = Math.max(1, ...halls.map((h) => Math.max(...h.queue)));
+        const elements = data.halls.map(
+          () => template.content.firstElementChild.cloneNode(true));
+        const nextHalls = data.halls.map(
+          (h, k) => new Hall(h, next, elements[k]));
+        for (const hall of nextHalls) {
+          hall.queue = hall.queueByMinute(next.end);
+        }
+        next.maxQueue = Math.max(1, ...nextHalls.map((h) =>
+          h.queue.reduce((m, q) => Math.max(m, q), 0)));
+        day = next;
+        halls = nextHalls;
+        hallsBox.replaceChildren(...elements);
         hallsBox.classList.toggle("live__halls--two", halls.length > 1);
         seek.max = String(day.end);
         t = 0;
@@ -436,6 +461,10 @@
         resize();
         return true;
       } catch (error) {
+        if (day) {
+          note.textContent = "Не удалось загрузить другой день. " +
+                             "Попробуйте ещё раз.";
+        }
         return false;
       } finally {
         nextDay.disabled = false;
@@ -446,7 +475,10 @@
     seek.addEventListener("input", () => {
       t = Number(seek.value);
       snap = true;
-      if (!playing) render();
+      if (!playing) {
+        play.textContent = t >= day.end ? "↺ Сначала" : "▶ Пуск";
+        render();
+      }
     });
     speedSelect.addEventListener("change", () => {
       speed = Number(speedSelect.value);
@@ -456,7 +488,11 @@
       stop();
       if (await load((day.day + 1) % day.days) && wasPlaying) start();
     });
-    new ResizeObserver(resize).observe(hallsBox);
+    // Высота блока меняется и от переноса строки счётчиков; заново
+    // раскладывать зал нужно только при другой ширине
+    new ResizeObserver(() => {
+      if (hallsBox.clientWidth !== width) resize();
+    }).observe(hallsBox);
     const recolor = () => {
       colors = readColors();
       render();

@@ -459,7 +459,7 @@ class AppTest(unittest.TestCase):
         other = self.client.get(f"/scenarios/{scenario_id}/day.json?day=7")
         self.assertNotEqual(other.json["halls"][0]["customers"],
                             hall["customers"])
-        for day in ("-1", "20"):
+        for day in ("-1", "20", "abc", "1.5", "²"):
             self.assertEqual(self.client.get(
                 f"/scenarios/{scenario_id}/day.json?day={day}").status_code,
                 400)

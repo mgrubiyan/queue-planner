@@ -434,10 +434,10 @@ def export(scenario_id: int):
 def live_day(scenario_id: int):
     """Один день выборки для анимации «живой день» (static/live.js)."""
     scenario = get_scenario(scenario_id)
-    day = request.args.get("day", 0, type=int)
-    if not 0 <= day < scenario.days:
+    day = request.args.get("day", "0")
+    if not (day.isascii() and day.isdigit()) or int(day) >= scenario.days:
         abort(400)
-    return live.day_payload(scenario, day)
+    return live.day_payload(scenario, int(day))
 
 
 @bp.route("/compare")
