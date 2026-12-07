@@ -20,7 +20,7 @@ class SlotCoreTest(unittest.TestCase):
         # раньше 30-й минуты никого не обслуживают
         res = simulate([0.5, 0.5], [0, 2], 4.0, Random(1), slot=30)
         self.assertTrue(res.customers)
-        self.assertTrue(all(a + w >= 30 - 1e-9 for a, w in res.customers))
+        self.assertTrue(all(a + w >= 30 - 1e-9 for a, w, _ in res.customers))
 
     def test_day_length_follows_slot(self):
         # 0,5 чел/мин * 4 интервала по 15 мин = 30 клиентов в среднем

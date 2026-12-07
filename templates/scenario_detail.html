@@ -164,6 +164,44 @@
     <div class="card"><span class="card__value">{{ (run.utilization * 100)|num(0) }}&nbsp;%</span>загрузка окон</div>
   </div>
 
+  {# Анимация одного дня (static/live.js). Без JavaScript блок скрыт:
+     показывать в нём нечего. #}
+  <section class="live" data-day-url="{{ url_for('main.live_day', scenario_id=scenario.id) }}"
+           aria-labelledby="live-title" hidden>
+    <h2 id="live-title">Живой день</h2>
+    <p class="lead">
+      {% if changes %}
+        Один и тот же день при исходном и подобранном расписании: те же клиенты
+        приходят в те же моменты и обслуживаются столько же времени (метод общих
+        случайных чисел). Разница между залами вызвана только расписанием.
+      {% else %}
+        Один из смоделированных дней по минутам.
+      {% endif %}
+      Точки — клиенты; оранжевые ждут дольше норматива ({{ limit|num }}&nbsp;мин).
+      Пунктирное окно закрылось по расписанию и дослуживает своего клиента.
+    </p>
+    <div class="live__halls" data-role="halls"></div>
+    <template data-role="hall-template">
+      <div class="live__hall">
+        <div class="live__hall-head">
+          <strong data-role="title"></strong>
+          <span class="live__stats" data-role="stats"></span>
+        </div>
+        <canvas class="live__canvas" aria-hidden="true"></canvas>
+      </div>
+    </template>
+    <div class="live__controls">
+      <button class="btn btn--primary live__play" type="button" data-role="play" aria-pressed="false">▶ Пуск</button>
+      <span class="live__clock" data-role="clock" aria-live="off">—</span>
+      <input class="live__seek" type="range" min="0" max="1" step="1" value="0"
+             data-role="seek" aria-label="Время дня">
+      <label class="live__speed">Скорость
+        <select data-role="speed"></select></label>
+      <button class="btn" type="button" data-role="next-day">Другой день</button>
+    </div>
+    <p class="day-note" data-role="note"></p>
+  </section>
+
   {% if changes %}
     {% set source = plan %}
     <h2>Что изменил подбор</h2>
@@ -380,4 +418,5 @@
   </div>
 </dialog>
 <script src="{{ url_for('static', filename='planner.js') }}" defer></script>
+<script src="{{ url_for('static', filename='live.js') }}" defer></script>
 {% endblock %}

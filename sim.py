@@ -37,7 +37,7 @@ _DEPARTURE, _BOUNDARY, _ARRIVAL = 0, 1, 2
 
 @dataclass
 class Result:
-    # (время прихода, ожидание) в минутах от открытия
+    # (приход, ожидание, обслуживание) в минутах от открытия
     customers: list = field(default_factory=list)
     area_queue: float = 0.0  # интеграл длины очереди, чел*мин
     area_busy: float = 0.0   # интеграл числа занятых окон, окно*мин
@@ -115,7 +115,7 @@ def simulate(rates, windows, mean_service: float, rng: Random,
         nonlocal busy
         while queue and busy < capacity:
             arrived, service = queue.popleft()
-            result.customers.append((arrived, now - arrived))
+            result.customers.append((arrived, now - arrived, service))
             busy += 1
             heapq.heappush(events, (now + service, _DEPARTURE, 0))
 
@@ -153,7 +153,7 @@ def p95(values) -> float:
 
 def summarize(result: Result, warmup: float = 0.0) -> dict:
     """Показатели по клиентам, пришедшим не раньше warmup (мин)."""
-    waits = [w for arrived, w in result.customers if arrived >= warmup]
+    waits = [w for arrived, w, _ in result.customers if arrived >= warmup]
     if not waits:
         return {"customers": 0, "mean_wait": 0.0, "p95_wait": 0.0,
                 "max_wait": 0.0, "p_wait": 0.0}

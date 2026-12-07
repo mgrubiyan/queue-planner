@@ -31,7 +31,7 @@ class SimulationTest(unittest.TestCase):
 
     def test_littles_law_exact(self):
         res = simulate([0.6] * 200, [3] * 200, 4.0, Random(7))
-        total_wait = sum(w for _, w in res.customers)
+        total_wait = sum(w for _, w, _ in res.customers)
         self.assertAlmostEqual(res.area_queue, total_wait, places=6)
 
     def test_all_served_when_windows_open(self):
@@ -79,8 +79,8 @@ class SimulationTest(unittest.TestCase):
         # При одном seed клиенты одни и те же, меняется только расписание.
         a = simulate([0.5] * 8, [2] * 8, 4.0, Random(9))
         b = simulate([0.5] * 8, [4] * 8, 4.0, Random(9))
-        self.assertEqual(sorted(t for t, _ in a.customers),
-                         sorted(t for t, _ in b.customers))
+        self.assertEqual(sorted(t for t, _, _ in a.customers),
+                         sorted(t for t, _, _ in b.customers))
 
 
 class ServiceSpreadTest(unittest.TestCase):

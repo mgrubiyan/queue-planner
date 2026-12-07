@@ -58,7 +58,7 @@ def part_a(hours=2000, warmup_hours=100, runs=RUNS):
 def part_b():
     print("\nB. Закон Литтла: интеграл очереди = сумма ожиданий")
     res = simulate([0.6] * 500, [WINDOWS] * 500, MEAN_SERVICE, Random(1))
-    total_wait = sum(w for _, w in res.customers)
+    total_wait = sum(w for _, w, _ in res.customers)
     print(f"   интеграл очереди = {res.area_queue:.6f}, "
           f"сумма ожиданий = {total_wait:.6f}, "
           f"расхождение = {abs(res.area_queue - total_wait):.2e}")
@@ -73,7 +73,7 @@ def part_c(days=3000):
     for seed in range(days):
         res = simulate(rates, [WINDOWS] * len(rates), MEAN_SERVICE,
                        Random(seed))
-        for arrived, wait in res.customers:
+        for arrived, wait, _ in res.customers:
             by_hour[int(arrived // 60)].append(wait)
     print(f"{'час':>7} {'чел/ч':>6} {'rho':>5} | {'Wq Эрланг':>9} "
           f"{'Wq сим.':>8}")

@@ -48,7 +48,10 @@ def run_days(arrivals, windows, mean_service, days,
     overtimes, busy, unserved = [], 0.0, 0
     for day in range(days):
         res = simulate(rates, windows, mean_service, rng, service_cv, slot)
-        today = np.array(res.customers, dtype=float).reshape(-1, 2)
+        # Длительность обслуживания (третий столбец) здесь не нужна; копия,
+        # а не срез, чтобы массив дня с ней не жил до concatenate
+        today = np.array(res.customers, dtype=float).reshape(-1, 3)[:, :2]
+        today = today.copy()
         customers.append(today)
         day_numbers.append(np.full(len(today), day, dtype=float))
         busy += res.area_busy
@@ -60,6 +63,60 @@ def run_days(arrivals, windows, mean_service, days,
     frame["hour"] = (frame["arrival"] // slot).astype(int)
     return Experiment(frame, days, len(rates), busy, overtimes, unserved,
                       slot)
+
+
+def day_trace(arrivals, windows, mean_service, day=0, sample=MAIN_SAMPLE,
+              service_cv=1.0, slot=60) -> list:
+    """Клиенты одного дня для анимации: [приход, начало обслуживания,
+    уход, номер окна] в минутах от открытия, по порядку начала.
+
+    Это тот же день `day`, что в run_days: каждый вызов simulate берёт
+    из общего генератора ровно два числа (sim.py:71-72), поэтому 2*day
+    чисел пропускаются. При одних arrivals и выборке клиенты одинаковы
+    при любых windows -- на этом строится показ «до и после подбора»."""
+    rng = Random(sample)
+    for _ in range(2 * day):
+        rng.getrandbits(64)
+    rates = [count / slot for count in arrivals]
+    res = simulate(rates, windows, mean_service, rng, service_cv, slot)
+    return assign_windows(res.customers, windows, slot)
+
+
+def open_windows(windows, slot, t) -> int:
+    """Сколько окон открыто в момент t. После закрытия действует
+    расписание последнего интервала. Ровно на границе интервалов --
+    большее из двух: уход клиента в этот момент модель обрабатывает
+    раньше смены расписания (sim.py:35), и следующий клиент успевает
+    начать обслуживание при старом числе окон (бывает при постоянном
+    времени обслуживания)."""
+    last = len(windows) - 1
+    opened = windows[min(int(t // slot), last)]
+    boundary = round(t / slot)
+    if 0 < boundary <= last + 1 and abs(t - boundary * slot) < 1e-9:
+        opened = max(opened, windows[boundary - 1],
+                     windows[min(boundary, last)])
+    return opened
+
+
+def assign_windows(customers, windows, slot) -> list:
+    """Модель считает только число занятых окон; для картинки клиенту
+    нужно конкретное окно. Открыты окна 0..n-1 (n -- по расписанию
+    интервала), клиент идёт в свободное с меньшим номером. Закрытое окно
+    дослуживает своего клиента, как в модели, поэтому новые клиенты
+    в окна с номером >= n не попадают."""
+    free_at = [0.0] * max(windows)  # когда окно освободится
+    rows = []
+    for arrived, wait, service in customers:
+        start = arrived + wait
+        opened = open_windows(windows, slot, start)
+        # Допуск: уход и начало следующего обслуживания -- одно событие
+        window = next((i for i in range(opened)
+                       if free_at[i] <= start + 1e-9), None)
+        if window is None:  # совпадение моментов до последнего бита
+            window = min(range(len(free_at)), key=free_at.__getitem__)
+        free_at[window] = start + service
+        rows.append([arrived, start, start + service, window])
+    return rows
 
 
 def hourly_stats(exp: Experiment) -> pd.DataFrame:

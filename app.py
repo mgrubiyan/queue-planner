@@ -20,6 +20,7 @@ from sqlalchemy.exc import OperationalError
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 import charts
+import live
 from explain import overload_note, plan_changes, plan_origin
 from formatting import csv_number, format_hours, format_number, format_wait
 from forms import MAX_ARRIVALS, MAX_HOURS, ActionForm, ScenarioForm
@@ -39,6 +40,8 @@ bp = Blueprint("main", __name__)
 limiter = Limiter(get_remote_address, storage_uri="memory://")
 WRITE_LIMIT = "30 per minute"
 OPTIMIZE_LIMIT = "5 per minute"
+# День для анимации -- одна-две короткие имитации, но всё же расчёт
+DAY_LIMIT = "60 per minute"
 
 # Сколько сценариев можно сравнить сразу: график растёт с каждым.
 MAX_COMPARE = 12
@@ -424,6 +427,17 @@ def export(scenario_id: int):
         "\ufeff" + buffer.getvalue(), mimetype="text/csv",
         headers={"Content-Disposition":
                  f"attachment; filename=scenario-{scenario.id}.csv"})
+
+
+@bp.route("/scenarios/<int:scenario_id>/day.json")
+@limiter.limit(DAY_LIMIT)
+def live_day(scenario_id: int):
+    """Один день выборки для анимации «живой день» (static/live.js)."""
+    scenario = get_scenario(scenario_id)
+    day = request.args.get("day", 0, type=int)
+    if not 0 <= day < scenario.days:
+        abort(400)
+    return live.day_payload(scenario, day)
 
 
 @bp.route("/compare")
