@@ -111,6 +111,7 @@ Caddy с HTTPS. Пошаговая инструкция: [deploy/README.md](depl
 | `charts.py` | графики Matplotlib |
 | `templates/` | шаблоны Jinja2 (`base.html` и дочерние) |
 | `static/style.css` | стили |
+| `static/erlang.js` | формула Эрланга C в браузере: общая для формы и «Попробуйте сами» |
 | `static/hours.js` | таблица потока и окон по интервалам в форме сценария |
 | `static/planner.js` | окно хода подбора расписания |
 | `static/live.js` | «живой день»: анимация дня на `<canvas>` |

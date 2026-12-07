@@ -225,16 +225,16 @@
            data-limit="{{ limit }}"
            data-days="{{ scenario.days }}"
            data-cost="{{ run.cost_per_day }}"
-           data-paid="{{ run.paid_hours }}">
+           data-p95='{{ run.details["hourly"]|map(attribute="p95_wait")|list|tojson }}'>
     <h2 id="sandbox-title">Попробуйте сами</h2>
     <p class="lead">
       Тяните столбики клеток — это окна в каждом {{ 'часе' if scenario.hourly else 'интервале' }}.
       Пока тянете, контур показывает оценку по формуле Эрланга&nbsp;C: она мгновенная,
       но не знает, что очередь переходит из {{ 'часа в час' if scenario.hourly else 'интервала в интервал' }}.
       Отпустите — сервер прогонит имитацию на тех же клиентах, что и вся страница
-      (заливка, с погрешностью).
+      (заливка).
     </p>
-    <div class="panel sandbox__panel">
+    <div class="panel">
       <div class="cards cards--3 sandbox__summary" data-role="summary"></div>
       <div class="sandbox__chart" data-role="chart"></div>
       <p class="sandbox__legend" aria-hidden="true">
@@ -244,7 +244,7 @@
         <span>цифры под клетками — окна</span>
       </p>
       <p class="sandbox__status" data-role="status" aria-live="polite"></p>
-      <div class="sandbox__actions">
+      <div class="actions sandbox__actions">
         <button class="btn" type="button" data-role="reset">Как сейчас</button>
         <button class="btn" type="button" data-role="erlang"
                 title="В каждом интервале — наименьшее число окон, при котором норматив выполнен по формуле">Окна по Эрлангу</button>
@@ -472,5 +472,6 @@
 </dialog>
 <script src="{{ url_for('static', filename='planner.js') }}" defer></script>
 <script src="{{ url_for('static', filename='live.js') }}" defer></script>
+<script src="{{ url_for('static', filename='erlang.js') }}" defer></script>
 <script src="{{ url_for('static', filename='sandbox.js') }}" defer></script>
 {% endblock %}

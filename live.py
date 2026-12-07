@@ -7,7 +7,7 @@
 расписанием.
 """
 from models import Scenario
-from sandbox import parse_windows
+from scenarios import parse_windows
 from services import day_trace
 
 
@@ -59,6 +59,5 @@ def day_payload(scenario: Scenario, args) -> dict | None:
         "slot": scenario.slot,
         "limit": scenario.wait_limit,
         "room": scenario.max_windows,
-        "trial": trial is not None,
         "halls": halls,
     }

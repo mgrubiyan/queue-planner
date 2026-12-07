@@ -41,9 +41,9 @@ bp = Blueprint("main", __name__)
 limiter = Limiter(get_remote_address, storage_uri="memory://")
 WRITE_LIMIT = "30 per minute"
 OPTIMIZE_LIMIT = "5 per minute"
-# День для анимации -- одна-две короткие имитации, но всё же расчёт;
-# расписание с ползунков -- полный расчёт (см. sandbox.TRY_WAIT)
+# День для анимации -- одна-две короткие имитации, но всё же расчёт
 DAY_LIMIT = "60 per minute"
+# Расписание с ползунков -- полный расчёт (см. sandbox.TRY_WAIT)
 TRY_LIMIT = "40 per minute"
 
 # Сколько сценариев можно сравнить сразу: график растёт с каждым.
@@ -446,11 +446,10 @@ def live_day(scenario_id: int):
 @limiter.limit(TRY_LIMIT)
 def try_schedule(scenario_id: int):
     """Расписание с ползунков «Попробуйте сами» (static/sandbox.js)."""
-    scenario = get_scenario(scenario_id)
-    windows = sandbox.parse_windows(request.args.get("windows"), scenario)
-    if windows is None:
+    payload = sandbox.evaluate(get_scenario(scenario_id), request.args)
+    if payload is None:
         abort(400)
-    return sandbox.evaluate(scenario, windows)
+    return payload
 
 
 @bp.route("/compare")

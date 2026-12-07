@@ -336,6 +336,7 @@
     let dpr = 1;
     let started = false;
     let trial = null;  // окна с ползунков «Попробуйте сами» или null
+    let loads = 0;     // номер последней загрузки дня
     let raf = 0;
     let width = 0;
 
@@ -424,13 +425,17 @@
       play.textContent = "▶ Пуск";
     }
 
+    // true -- день показан, false -- ошибка, null -- пока грузился, начали
+    // другую загрузку (её ответ и покажется, этот отброшен)
     async function load(number) {
+      const id = ++loads;
       nextDay.disabled = true;
       try {
         const windows = trial ? `&windows=${trial.join(",")}` : "";
         const response = await fetch(`${url}?day=${number}${windows}`);
         if (!response.ok) throw new Error(response.status);
         const data = await response.json();
+        if (id !== loads) return null;
         // Всё собирается в локальных переменных и подменяется в конце:
         // при ошибке остаётся прежний день целиком
         const length = data.halls[0].windows.length * data.slot;
@@ -463,13 +468,17 @@
         resize();
         return true;
       } catch (error) {
-        if (day) {
+        if (id !== loads) return null;
+        // Без загруженного дня блок ещё скрыт: показать хотя бы ошибку
+        // (первая загрузка молчит -- её никто не просил)
+        if (day || trial) {
           note.textContent = "Не удалось загрузить день. " +
                              "Попробуйте ещё раз.";
+          section.hidden = false;
         }
         return false;
       } finally {
-        nextDay.disabled = false;
+        if (id === loads) nextDay.disabled = false;
       }
     }
 
@@ -488,7 +497,8 @@
     nextDay.addEventListener("click", async () => {
       const wasPlaying = playing;
       stop();
-      if (await load((day.day + 1) % day.days) && wasPlaying) start();
+      const ok = await load((day.day + 1) % day.days);
+      if (ok !== null && wasPlaying) start();
     });
     // Высота блока меняется и от переноса строки счётчиков; заново
     // раскладывать зал нужно только при другой ширине
@@ -516,10 +526,14 @@
     const leadTrial = section.querySelector("[data-role=lead-trial]");
     document.addEventListener("live:trial", async (event) => {
       const previous = trial;
+      const wasPlaying = playing;
       trial = event.detail.windows;
       stop();
-      if (!(await load(day ? day.day : 0))) {
+      const ok = await load(day ? day.day : 0);
+      if (ok === null) return;  // уже грузится более новый вариант
+      if (!ok) {
         trial = previous;
+        if (wasPlaying) start();
         return;
       }
       leadDefault.hidden = Boolean(trial);
