@@ -605,6 +605,77 @@ h3 { color: var(--ink); }
   color: var(--text); font: inherit;
 }
 
+/* «Попробуйте сами» (static/sandbox.js) */
+.sandbox[hidden] { display: none; }
+.sandbox__summary { margin: 0 0 16px; }
+.sandbox__summary .card.is-bad .card__value { color: var(--bad-text); }
+.sandbox__summary .card.is-estimate .card__value { color: var(--muted); }
+.sandbox__chart {
+  --bars: 120px;
+  display: flex; gap: 4px; overflow-x: auto; padding: 4px 2px 6px;
+  user-select: none; -webkit-user-select: none;
+}
+.sandbox__col {
+  flex: 1 0 30px; display: flex; flex-direction: column; align-items: center;
+  min-width: 30px;
+}
+.sandbox__bars { position: relative; width: 100%; height: var(--bars); margin-bottom: 8px; }
+/* Норматив: шкала -- до трёх нормативов, пунктир на трети высоты */
+.sandbox__bars::after {
+  content: ""; position: absolute; left: -2px; right: -2px; bottom: 33.333%;
+  border-top: 1.5px dashed var(--bad-fill); pointer-events: none;
+}
+.sandbox__sim, .sandbox__erl {
+  position: absolute; bottom: 0; display: block; height: 0;
+  transition: height 220ms var(--ease-out), opacity 150ms ease;
+}
+.sandbox__sim {
+  left: 22%; right: 22%; border-radius: 4px 4px 0 0; background: var(--ok-fill);
+}
+.sandbox__sim.is-bad { background: var(--bad-fill); }
+.sandbox__bars.is-stale .sandbox__sim { opacity: 0.3; }
+.sandbox__erl {
+  left: 10%; right: 10%; border: 1.5px dashed var(--muted); border-bottom: 0;
+  border-radius: 4px 4px 0 0;
+}
+.sandbox__erl.is-bad { border-color: var(--bad-text); }
+/* Окна не справляются: по формуле очередь растёт без конца */
+.sandbox__erl.is-inf { border-top-style: none; }
+.sandbox__val {
+  position: absolute; top: -2px; left: 0; right: 0; text-align: center;
+  font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums;
+}
+.sandbox__slider {
+  padding: 6px 5px; border-radius: 8px; cursor: ns-resize; touch-action: none;
+}
+.sandbox__slider:focus-visible { outline: 2px solid var(--ok); outline-offset: 1px; }
+@media (hover: hover) and (pointer: fine) {
+  .sandbox__slider:hover { background: var(--line-soft); }
+}
+.sandbox .slots { margin: 0; }
+.sandbox .slot { height: var(--cell); }
+.sandbox__count {
+  margin-top: 4px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--ink);
+}
+.sandbox__count.is-changed { color: var(--ok); }
+.sandbox__tick { font-size: 12px; color: var(--muted); }
+.sandbox__legend {
+  display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 8px 0 0;
+  font-size: 13px; color: var(--muted);
+}
+.sandbox__key {
+  display: inline-block; width: 14px; height: 10px; margin-right: 6px;
+  vertical-align: -1px; border-radius: 2px;
+}
+.sandbox__key--sim { background: var(--ok-fill); }
+.sandbox__key--erl { border: 1.5px dashed var(--muted); }
+.sandbox__key--limit { height: 0; border-top: 1.5px dashed var(--bad-fill); vertical-align: 3px; }
+.sandbox__status { min-height: 1.4em; margin: 10px 0 0; font-size: 14px; color: var(--muted); }
+.sandbox__actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+@media (prefers-reduced-motion: reduce) {
+  .sandbox__sim, .sandbox__erl { transition: none; }
+}
+
 /* «Как получены эти цифры» */
 .method {
   margin: 24px 0 0; padding: 0 24px; background: var(--surface);

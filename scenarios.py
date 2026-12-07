@@ -3,6 +3,7 @@
 Ими пользуются маршруты в app.py и подбор в planning.py.
 """
 import json
+import re
 import threading
 from datetime import datetime, timedelta
 
@@ -171,10 +172,13 @@ COPY_SUFFIX = " (копия)"
 NAME_MAX = 100  # Length(max=100) у поля name
 
 
-def copy_data(source: Scenario) -> dict:
+def copy_data(source: Scenario, windows: str | None = None) -> dict:
     """Параметры сценария для формы новой копии: название с пометкой
-    «(копия)», не длиннее, чем допускает форма."""
+    «(копия)», не длиннее, чем допускает форма. windows -- окна с ползунков
+    «Попробуйте сами» ('3,4,4'); проверит их форма при сохранении."""
     data = form_data(source)
+    if windows and re.fullmatch(r"[0-9]{1,3}(,[0-9]{1,3})*", windows):
+        data["windows"] = windows.replace(",", ", ")
     if source.plan_source:
         # «Подобрано автоматически и проверено…» относится к подобранному
         # расписанию; копия -- обычный сценарий, ручной

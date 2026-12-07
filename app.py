@@ -21,6 +21,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 import charts
 import live
+import sandbox
 from explain import overload_note, plan_changes, plan_origin
 from formatting import csv_number, format_hours, format_number, format_wait
 from forms import MAX_ARRIVALS, MAX_HOURS, ActionForm, ScenarioForm
@@ -40,8 +41,10 @@ bp = Blueprint("main", __name__)
 limiter = Limiter(get_remote_address, storage_uri="memory://")
 WRITE_LIMIT = "30 per minute"
 OPTIMIZE_LIMIT = "5 per minute"
-# День для анимации -- одна-две короткие имитации, но всё же расчёт
+# День для анимации -- одна-две короткие имитации, но всё же расчёт;
+# расписание с ползунков -- полный расчёт (см. sandbox.TRY_WAIT)
 DAY_LIMIT = "60 per minute"
+TRY_LIMIT = "40 per minute"
 
 # Сколько сценариев можно сравнить сразу: график растёт с каждым.
 MAX_COMPARE = 12
@@ -224,7 +227,7 @@ def create():
     opening = request.method == "GET"
     if copy_id is not None:
         source = get_scenario(copy_id) if opening else find_scenario(copy_id)
-    form = ScenarioForm(data=copy_data(source)
+    form = ScenarioForm(data=copy_data(source, request.args.get("windows"))
                         if source and opening else None)
     # При пределе числа сценариев форма показывается снова, с
     # предупреждением: введённые данные не пропадают
@@ -433,11 +436,21 @@ def export(scenario_id: int):
 @limiter.limit(DAY_LIMIT)
 def live_day(scenario_id: int):
     """Один день выборки для анимации «живой день» (static/live.js)."""
-    scenario = get_scenario(scenario_id)
-    day = request.args.get("day", "0")
-    if not (day.isascii() and day.isdigit()) or int(day) >= scenario.days:
+    payload = live.day_payload(get_scenario(scenario_id), request.args)
+    if payload is None:
         abort(400)
-    return live.day_payload(scenario, int(day))
+    return payload
+
+
+@bp.route("/scenarios/<int:scenario_id>/try.json")
+@limiter.limit(TRY_LIMIT)
+def try_schedule(scenario_id: int):
+    """Расписание с ползунков «Попробуйте сами» (static/sandbox.js)."""
+    scenario = get_scenario(scenario_id)
+    windows = sandbox.parse_windows(request.args.get("windows"), scenario)
+    if windows is None:
+        abort(400)
+    return sandbox.evaluate(scenario, windows)
 
 
 @bp.route("/compare")

@@ -335,6 +335,7 @@
     let colors = readColors();
     let dpr = 1;
     let started = false;
+    let trial = null;  // окна с ползунков «Попробуйте сами» или null
     let raf = 0;
     let width = 0;
 
@@ -426,7 +427,8 @@
     async function load(number) {
       nextDay.disabled = true;
       try {
-        const response = await fetch(`${url}?day=${number}`);
+        const windows = trial ? `&windows=${trial.join(",")}` : "";
+        const response = await fetch(`${url}?day=${number}${windows}`);
         if (!response.ok) throw new Error(response.status);
         const data = await response.json();
         // Всё собирается в локальных переменных и подменяется в конце:
@@ -462,7 +464,7 @@
         return true;
       } catch (error) {
         if (day) {
-          note.textContent = "Не удалось загрузить другой день. " +
+          note.textContent = "Не удалось загрузить день. " +
                              "Попробуйте ещё раз.";
         }
         return false;
@@ -507,6 +509,28 @@
         if (!reduceMotion.matches) start();
       }
     }, { threshold: 0.4 });
+
+    // Расписание с ползунков (static/sandbox.js): залы «Сейчас» и «Ваш
+    // вариант» на тех же клиентах; windows: null -- обычный показ
+    const leadDefault = section.querySelector("[data-role=lead-default]");
+    const leadTrial = section.querySelector("[data-role=lead-trial]");
+    document.addEventListener("live:trial", async (event) => {
+      const previous = trial;
+      trial = event.detail.windows;
+      stop();
+      if (!(await load(day ? day.day : 0))) {
+        trial = previous;
+        return;
+      }
+      leadDefault.hidden = Boolean(trial);
+      leadTrial.hidden = !trial;
+      started = true;
+      observer.disconnect();
+      section.scrollIntoView({
+        behavior: reduceMotion.matches ? "auto" : "smooth", block: "start",
+      });
+      if (!reduceMotion.matches) start();
+    });
 
     for (const value of SPEEDS) {
       const option = new Option(`${value} мин/с`, String(value));
