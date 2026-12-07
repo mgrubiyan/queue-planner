@@ -1,0 +1,34 @@
+// Формула Эрланга C в браузере -- как erlang.py и initial_schedule
+// в planner.py. Общая для формы (hours.js) и ползунков (sandbox.js):
+// подключается раньше них.
+
+// 95-й процентиль ожидания, мин: lam -- клиентов в минуту, s -- среднее
+// время обслуживания, c -- окон. Окна не справляются (lam * s >= c) --
+// бесконечность: очередь растёт без конца.
+function erlangWait95(lam, s, c) {
+  if (lam <= 0) return 0;
+  const offered = lam * s;
+  if (c <= 0 || offered >= c) return Infinity;
+  let term = 1;
+  let sum = 1;
+  for (let k = 1; k < c; k += 1) {
+    term *= offered / k;
+    sum += term;
+  }
+  const top = (term * offered) / (c - offered);
+  const pWait = top / (sum + top);
+  const tail = 1 - 0.95;
+  if (pWait <= tail) return 0;
+  return Math.log(pWait / tail) / (c / s - lam);
+}
+
+// Как initial_schedule в planner.py: в каждом интервале наименьшее число
+// окон (от 1), при котором 95 % ждут не дольше норматива, но не больше,
+// чем мест в зале. arrivals -- клиентов за интервал длиной slot мин.
+function erlangSchedule(arrivals, slot, s, limit, maxWindows) {
+  return arrivals.map((count) => {
+    let w = 1;
+    while (w < maxWindows && erlangWait95(count / slot, s, w) > limit) w += 1;
+    return w;
+  });
+}

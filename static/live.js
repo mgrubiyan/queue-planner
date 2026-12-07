@@ -335,6 +335,8 @@
     let colors = readColors();
     let dpr = 1;
     let started = false;
+    let trial = null;  // окна с ползунков «Попробуйте сами» или null
+    let loads = 0;     // номер последней загрузки дня
     let raf = 0;
     let width = 0;
 
@@ -423,12 +425,17 @@
       play.textContent = "▶ Пуск";
     }
 
+    // true -- день показан, false -- ошибка, null -- пока грузился, начали
+    // другую загрузку (её ответ и покажется, этот отброшен)
     async function load(number) {
+      const id = ++loads;
       nextDay.disabled = true;
       try {
-        const response = await fetch(`${url}?day=${number}`);
+        const windows = trial ? `&windows=${trial.join(",")}` : "";
+        const response = await fetch(`${url}?day=${number}${windows}`);
         if (!response.ok) throw new Error(response.status);
         const data = await response.json();
+        if (id !== loads) return null;
         // Всё собирается в локальных переменных и подменяется в конце:
         // при ошибке остаётся прежний день целиком
         const length = data.halls[0].windows.length * data.slot;
@@ -461,13 +468,17 @@
         resize();
         return true;
       } catch (error) {
-        if (day) {
-          note.textContent = "Не удалось загрузить другой день. " +
+        if (id !== loads) return null;
+        // Без загруженного дня блок ещё скрыт: показать хотя бы ошибку
+        // (первая загрузка молчит -- её никто не просил)
+        if (day || trial) {
+          note.textContent = "Не удалось загрузить день. " +
                              "Попробуйте ещё раз.";
+          section.hidden = false;
         }
         return false;
       } finally {
-        nextDay.disabled = false;
+        if (id === loads) nextDay.disabled = false;
       }
     }
 
@@ -486,7 +497,8 @@
     nextDay.addEventListener("click", async () => {
       const wasPlaying = playing;
       stop();
-      if (await load((day.day + 1) % day.days) && wasPlaying) start();
+      const ok = await load((day.day + 1) % day.days);
+      if (ok !== null && wasPlaying) start();
     });
     // Высота блока меняется и от переноса строки счётчиков; заново
     // раскладывать зал нужно только при другой ширине
@@ -507,6 +519,32 @@
         if (!reduceMotion.matches) start();
       }
     }, { threshold: 0.4 });
+
+    // Расписание с ползунков (static/sandbox.js): залы «Сейчас» и «Ваш
+    // вариант» на тех же клиентах; windows: null -- обычный показ
+    const leadDefault = section.querySelector("[data-role=lead-default]");
+    const leadTrial = section.querySelector("[data-role=lead-trial]");
+    document.addEventListener("live:trial", async (event) => {
+      const previous = trial;
+      const wasPlaying = playing;
+      trial = event.detail.windows;
+      stop();
+      const ok = await load(day ? day.day : 0);
+      if (ok === null) return;  // уже грузится более новый вариант
+      if (!ok) {
+        trial = previous;
+        if (wasPlaying) start();
+        return;
+      }
+      leadDefault.hidden = Boolean(trial);
+      leadTrial.hidden = !trial;
+      started = true;
+      observer.disconnect();
+      section.scrollIntoView({
+        behavior: reduceMotion.matches ? "auto" : "smooth", block: "start",
+      });
+      if (!reduceMotion.matches) start();
+    });
 
     for (const value of SPEEDS) {
       const option = new Option(`${value} мин/с`, String(value));

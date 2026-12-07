@@ -481,6 +481,91 @@ class AppTest(unittest.TestCase):
         page = self.client.get(f"/scenarios/{new_id}").get_data(as_text=True)
         self.assertIn(f'data-day-url="/scenarios/{new_id}/day.json"', page)
 
+    def test_try_schedule(self):
+        scenario_id = self.create(arrivals="20, 40, 20", windows="2, 3, 2")
+
+        def latest():
+            with self.app.app_context():
+                run = db.session.get(Scenario, scenario_id).latest
+                return (run.id, run.cost_per_day,
+                        [h["p95_wait"] for h in run.details["hourly"]])
+
+        run_id, cost, p95 = latest()
+        url = f"/scenarios/{scenario_id}/try.json?windows="
+        # Окна не трогали -- ровно цифры страницы
+        same = self.client.get(url + "2,3,2").json
+        self.assertEqual(same["hourly_p95"], p95)
+        self.assertEqual(same["cost"], cost)
+        self.assertEqual(same["base_cost"], cost)
+        # Другие окна -- новый расчёт на той же выборке
+        more = self.client.get(url + "3,4,3").json
+        self.assertEqual(more["days"], 20)
+        self.assertEqual(more["base_cost"], cost)
+        self.assertEqual(len(more["hourly_p95"]), 3)
+        self.assertLess(max(more["hourly_p95"]), max(same["hourly_p95"]))
+        self.assertGreater(more["cost"], same["cost"])
+        # Ничего не сохраняется
+        self.assertEqual(latest(), (run_id, cost, p95))
+        self.assertEqual(self.client.get("/scenarios").get_data(
+            as_text=True).count('class="name-cell"'), 1)
+        for bad in ("", "2,3", "2,3,2,2", "2,3,0", "2,99,2", "a,b,c",
+                    "2,-1,2", "2, 3, 2", "２,3,2"):
+            self.assertEqual(self.client.get(url + bad).status_code, 400,
+                             bad)
+        self.assertEqual(
+            self.client.get("/scenarios/999/try.json?windows=1").status_code,
+            404)
+
+    def test_try_schedule_big_scenario_same_days(self):
+        # Большой сценарий считается по меньшему числу дней; тогда и
+        # текущие окна пересчитываются на них, а не берутся со страницы
+        scenario_id = self.create(arrivals="20, 40, 20", windows="2, 3, 2")
+        self.app.config["PLAN_MAX_CUSTOMERS"] = 1
+        url = f"/scenarios/{scenario_id}/try.json?windows="
+        same = self.client.get(url + "2,3,2").json
+        other = self.client.get(url + "3,4,3").json
+        self.assertEqual((same["days"], other["days"]), (10, 10))
+        # База сравнения -- текущие окна на тех же 10 днях
+        self.assertEqual(other["base_cost"], same["cost"])
+
+    def test_try_schedule_busy_server(self):
+        import scenarios
+        import sandbox
+        scenario_id = self.create(arrivals="20, 40, 20", windows="2, 3, 2")
+        sandbox._cache.clear()  # посчитанное раньше ответило бы без расчёта
+        old_wait, sandbox.TRY_WAIT = sandbox.TRY_WAIT, 0.01
+        scenarios.CALC_SLOT.acquire()
+        try:
+            response = self.client.get(
+                f"/scenarios/{scenario_id}/try.json?windows=3,3,3")
+        finally:
+            scenarios.CALC_SLOT.release()
+            sandbox.TRY_WAIT = old_wait
+        self.assertEqual(response.status_code, 503)
+        self.assertTrue(response.json["busy"])
+
+    def test_live_day_with_trial_windows(self):
+        scenario_id = self.create(arrivals="20, 40, 20", windows="2, 3, 2")
+        url = f"/scenarios/{scenario_id}/day.json?windows="
+        data = self.client.get(url + "1,2,1").json
+        self.assertEqual([h["title"] for h in data["halls"]],
+                         ["Сейчас", "Ваш вариант"])
+        self.assertEqual([h["windows"] for h in data["halls"]],
+                         [[2, 3, 2], [1, 2, 1]])
+        self.assertEqual(self.client.get(url + "1,2").status_code, 400)
+        plain = self.client.get(f"/scenarios/{scenario_id}/day.json").json
+        self.assertEqual(len(plain["halls"]), 1)
+
+    def test_copy_with_trial_windows(self):
+        # «Сохранить как новый сценарий»: форма копии с окнами с ползунков
+        scenario_id = self.create(arrivals="20, 40, 20", windows="2, 3, 2")
+        url = f"/scenarios/new?copy={scenario_id}&windows="
+        self.assertIn('value="1, 2, 1"',
+                      self.client.get(url + "1,2,1").get_data(as_text=True))
+        # Неверные окна пропускаются -- остаются окна исходного сценария
+        self.assertIn('value="2, 3, 2"',
+                      self.client.get(url + "1,99").get_data(as_text=True))
+
     def test_export_missing_scenario_is_404(self):
         self.assertEqual(
             self.client.get("/scenarios/999/export.csv").status_code, 404)

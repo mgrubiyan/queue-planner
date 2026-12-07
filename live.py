@@ -7,6 +7,7 @@
 расписанием.
 """
 from models import Scenario
+from scenarios import parse_windows
 from services import day_trace
 
 
@@ -24,13 +25,29 @@ def hall(scenario: Scenario, title: str, windows: list, day: int) -> dict:
     }
 
 
-def day_payload(scenario: Scenario, day: int) -> dict:
-    """Один день выборки, на которой считаются показатели сценария."""
+def day_payload(scenario: Scenario, args) -> dict | None:
+    """Один день выборки, на которой считаются показатели сценария.
+
+    args -- параметры запроса: day (номер дня, по умолчанию 0) и windows
+    (окна с ползунков «Попробуйте сами»: тогда залы «Сейчас» и «Ваш
+    вариант»). Ошибка в параметрах -- None."""
+    day = args.get("day", "0")
+    if not (day.isascii() and day.isdigit()) or int(day) >= scenario.days:
+        return None
+    day = int(day)
+    trial = None
+    if "windows" in args:
+        trial = parse_windows(args["windows"], scenario)
+        if trial is None:
+            return None
     halls = []
     source = scenario.plan_source
+    if trial:
+        halls.append(hall(scenario, "Сейчас", scenario.windows, day))
+        halls.append(hall(scenario, "Ваш вариант", trial, day))
     # Снимок исходного стирается при изменении сценария (scenarios.py),
     # так что поток и параметры у него те же, отличаются только окна
-    if source and len(source.get("windows", [])) == scenario.hours:
+    elif source and len(source.get("windows", [])) == scenario.hours:
         halls.append(hall(scenario, "До подбора", source["windows"], day))
         halls.append(hall(scenario, "После подбора", scenario.windows, day))
     else:

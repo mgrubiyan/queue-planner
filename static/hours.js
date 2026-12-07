@@ -154,39 +154,6 @@
       : { text: `${shown} %`, state: "ok", title: "окна справляются" };
   }
 
-  // 95-й процентиль ожидания по Эрлангу C -- как wait_quantile в erlang.py
-  // (окна устойчивы: поток * время обслуживания < окон).
-  function erlangWait95(lam, s, c) {
-    const offered = lam * s;
-    let term = 1;
-    let sum = 1;
-    for (let k = 1; k < c; k += 1) {
-      term *= offered / k;
-      sum += term;
-    }
-    const top = (term * offered) / (c - offered);
-    const pWait = top / (sum + top);
-    const tail = 1 - 0.95;
-    if (pWait <= tail) return 0;
-    return Math.log(pWait / tail) / (c / s - lam);
-  }
-
-  // Как initial_schedule в planner.py: в каждом интервале наименьшее число
-  // окон (от 1), при котором 95 % ждут не дольше норматива, но не больше,
-  // чем мест в зале.
-  function erlangSchedule(limit, s, maxWindows) {
-    return arrivals.map((count) => {
-      const lam = count / slotMin;
-      let w = 1;
-      while (w < maxWindows) {
-        const stable = lam * s < w;
-        if (stable && erlangWait95(lam, s, w) <= limit) break;
-        w += 1;
-      }
-      return w;
-    });
-  }
-
   // ---------- Таблица ----------
 
   function make(tag, props = {}, ...children) {
@@ -505,7 +472,7 @@
       say("Сначала заполните время обслуживания, окна в зале и норматив.");
       return;
     }
-    windows = erlangSchedule(limit, s, r);
+    windows = erlangSchedule(arrivals, slotMin, s, limit, r);
     const short = windows
       .map((w, i) => (arrivals[i] * s >= slotMin * w && arrivals[i] > 0 ? i : -1))
       .filter((i) => i >= 0);

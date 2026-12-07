@@ -108,5 +108,6 @@
     <a class="btn" href="{{ cancel_url or url_for('main.scenario_list') }}">Отмена</a>
   </div>
 </form>
+<script src="{{ url_for('static', filename='erlang.js') }}" defer></script>
 <script src="{{ url_for('static', filename='hours.js') }}" defer></script>
 {% endblock %}

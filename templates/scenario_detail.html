@@ -170,6 +170,9 @@
            aria-labelledby="live-title" hidden>
     <h2 id="live-title">Живой день</h2>
     <p class="lead">
+      {# Второй вариант показывает live.js, когда в зал «Ваш вариант» пришло
+         расписание с ползунков «Попробуйте сами» #}
+      <span data-role="lead-default">
       {% if changes %}
         Один и тот же день при исходном и подобранном расписании: те же клиенты
         приходят в те же моменты и обслуживаются столько же времени (метод общих
@@ -177,6 +180,11 @@
       {% else %}
         Один из смоделированных дней по минутам.
       {% endif %}
+      </span>
+      <span data-role="lead-trial" hidden>
+        Текущее расписание и ваш вариант с ползунков на одних и тех же клиентах
+        (метод общих случайных чисел): разница между залами вызвана только расписанием.
+      </span>
       Точки — клиенты; оранжевые ждут дольше норматива ({{ limit|num }}&nbsp;мин).
       Пунктирное окно закрылось по расписанию и дослуживает своего клиента.
     </p>
@@ -200,6 +208,51 @@
       <button class="btn" type="button" data-role="next-day">Другой день</button>
     </div>
     <p class="day-note" data-role="note"></p>
+  </section>
+
+  {# Ползунки окон (static/sandbox.js): оценка по Эрлангу -- сразу,
+     имитация на той же выборке -- когда отпустили. Без JavaScript скрыт. #}
+  <section class="sandbox" aria-labelledby="sandbox-title" hidden
+           data-try-url="{{ url_for('main.try_schedule', scenario_id=scenario.id) }}"
+           data-copy-url="{{ url_for('main.create', copy=scenario.id) }}"
+           data-arrivals='{{ scenario.arrivals|tojson }}'
+           data-windows='{{ scenario.windows|tojson }}'
+           data-labels='{{ scenario.hour_labels|tojson }}'
+           data-ticks='{{ scenario.ticks|tojson }}'
+           data-slot="{{ scenario.slot }}"
+           data-service="{{ scenario.mean_service }}"
+           data-room="{{ scenario.max_windows }}"
+           data-limit="{{ limit }}"
+           data-days="{{ scenario.days }}"
+           data-cost="{{ run.cost_per_day }}"
+           data-p95='{{ run.details["hourly"]|map(attribute="p95_wait")|list|tojson }}'>
+    <h2 id="sandbox-title">Попробуйте сами</h2>
+    <p class="lead">
+      Тяните столбики клеток — это окна в каждом {{ 'часе' if scenario.hourly else 'интервале' }}.
+      Пока тянете, контур показывает оценку по формуле Эрланга&nbsp;C: она мгновенная,
+      но не знает, что очередь переходит из {{ 'часа в час' if scenario.hourly else 'интервала в интервал' }}.
+      Отпустите — сервер прогонит имитацию на тех же клиентах, что и вся страница
+      (заливка).
+    </p>
+    <div class="panel">
+      <div class="cards cards--3 sandbox__summary" data-role="summary"></div>
+      <div class="sandbox__chart" data-role="chart"></div>
+      <p class="sandbox__legend" aria-hidden="true">
+        <span><i class="sandbox__key sandbox__key--sim"></i>имитация: 95&nbsp;% ждут не дольше</span>
+        <span><i class="sandbox__key sandbox__key--erl"></i>по формуле Эрланга</span>
+        <span><i class="sandbox__key sandbox__key--limit"></i>норматив {{ limit|num }}&nbsp;мин</span>
+        <span>цифры под клетками — окна</span>
+      </p>
+      <p class="sandbox__status" data-role="status" aria-live="polite"></p>
+      <div class="actions sandbox__actions">
+        <button class="btn" type="button" data-role="reset">Как сейчас</button>
+        <button class="btn" type="button" data-role="erlang"
+                title="В каждом интервале — наименьшее число окон, при котором норматив выполнен по формуле">Окна по Эрлангу</button>
+        <button class="btn btn--primary" type="button" data-role="live">Показать в живом дне</button>
+        <a class="btn" data-role="save" href="{{ url_for('main.create', copy=scenario.id) }}"
+           title="Откроется форма нового сценария с этими окнами">Сохранить как новый сценарий</a>
+      </div>
+    </div>
   </section>
 
   {% if changes %}
@@ -419,4 +472,6 @@
 </dialog>
 <script src="{{ url_for('static', filename='planner.js') }}" defer></script>
 <script src="{{ url_for('static', filename='live.js') }}" defer></script>
+<script src="{{ url_for('static', filename='erlang.js') }}" defer></script>
+<script src="{{ url_for('static', filename='sandbox.js') }}" defer></script>
 {% endblock %}
