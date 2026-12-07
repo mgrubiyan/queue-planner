@@ -442,6 +442,45 @@ class AppTest(unittest.TestCase):
         # с «=» стала бы в Excel формулой
         self.assertNotIn("HYPERLINK", text)
 
+    def test_live_day_json(self):
+        scenario_id = self.create(arrivals="20, 40, 20", windows="2, 3, 2")
+        data = self.client.get(f"/scenarios/{scenario_id}/day.json").json
+        self.assertEqual(data["day"], 0)
+        self.assertEqual(data["days"], 20)
+        self.assertEqual(data["slot"], 60)
+        self.assertEqual(len(data["halls"]), 1)
+        hall = data["halls"][0]
+        self.assertEqual(hall["windows"], [2, 3, 2])
+        self.assertTrue(hall["customers"])
+        arrived, start, end, window = hall["customers"][0]
+        self.assertLessEqual(arrived, start)
+        self.assertLess(start, end)
+        # Другой день -- другие клиенты
+        other = self.client.get(f"/scenarios/{scenario_id}/day.json?day=7")
+        self.assertNotEqual(other.json["halls"][0]["customers"],
+                            hall["customers"])
+        for day in ("-1", "20", "abc", "1.5", "²"):
+            self.assertEqual(self.client.get(
+                f"/scenarios/{scenario_id}/day.json?day={day}").status_code,
+                400)
+        self.assertEqual(
+            self.client.get("/scenarios/999/day.json").status_code, 404)
+
+    def test_live_day_before_and_after_plan(self):
+        source_id = self.create(windows="1, 1, 1")
+        response = self.client.post(f"/scenarios/{source_id}/optimize")
+        new_id = int(response.headers["Location"].rsplit("/", 1)[-1])
+        halls = self.client.get(f"/scenarios/{new_id}/day.json").json["halls"]
+        self.assertEqual([h["title"] for h in halls],
+                         ["До подбора", "После подбора"])
+        self.assertEqual(halls[0]["windows"], [1, 1, 1])
+        self.assertNotEqual(halls[1]["windows"], [1, 1, 1])
+        # Те же клиенты в обоих залах
+        self.assertEqual(sorted(c[0] for c in halls[0]["customers"]),
+                         sorted(c[0] for c in halls[1]["customers"]))
+        page = self.client.get(f"/scenarios/{new_id}").get_data(as_text=True)
+        self.assertIn(f'data-day-url="/scenarios/{new_id}/day.json"', page)
+
     def test_export_missing_scenario_is_404(self):
         self.assertEqual(
             self.client.get("/scenarios/999/export.csv").status_code, 404)

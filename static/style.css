@@ -561,6 +561,50 @@ h3 { color: var(--ink); }
 }
 .chart { display: block; width: 100%; height: auto; }
 
+/* «Живой день» (static/live.js) */
+.live[hidden] { display: none; }
+.live__halls { display: grid; gap: 12px; }
+@media (min-width: 900px) {
+  .live__halls--two { grid-template-columns: 1fr 1fr; }
+}
+.live__hall {
+  background: var(--chart-bg); border: 1px solid var(--line);
+  border-radius: var(--radius); box-shadow: var(--shadow); padding: 12px 6px 4px;
+  min-width: 0;
+}
+.live__hall-head {
+  display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline;
+  justify-content: space-between; padding: 0 10px 4px;
+}
+.live__stats {
+  display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 13px;
+  color: var(--muted); font-variant-numeric: tabular-nums;
+}
+.live__stats b { color: var(--text); }
+.live__stats .bad b { color: var(--bad-text); }
+.live__canvas { display: block; width: 100%; height: 200px; }
+.live__controls {
+  display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center;
+  margin: 14px 0 0;
+}
+.live__play { min-width: 116px; }
+.live__clock {
+  position: relative; min-width: 80px; font-size: 20px; font-weight: 700;
+  font-variant-numeric: tabular-nums; color: var(--ink);
+}
+/* «после закрытия» -- мелко под часами, чтобы ряд кнопок не прыгал */
+.live__clock::after {
+  content: attr(data-after); position: absolute; left: 0; top: 100%;
+  font-size: 11px; font-weight: 500; color: var(--muted); white-space: nowrap;
+}
+.live__seek { flex: 1 1 220px; min-width: 160px; accent-color: var(--ink); }
+.live__speed { display: inline-flex; gap: 8px; align-items: center; color: var(--muted); font-size: 14px; }
+.live__speed select {
+  min-height: 44px; padding: 0 10px; border-radius: var(--radius-sm);
+  border: 1px solid var(--line-strong); background: var(--field);
+  color: var(--text); font: inherit;
+}
+
 /* «Как получены эти цифры» */
 .method {
   margin: 24px 0 0; padding: 0 24px; background: var(--surface);
