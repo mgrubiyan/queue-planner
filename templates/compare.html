@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import error_margin %}
+{% from "_macros.html" import error_margin, signed %}
 {% block title %}Сравнение{% endblock %}
 
 {% block content %}
@@ -41,13 +41,19 @@
           </tr>
         </thead>
         <tbody>
+          {% set base = chosen[0].latest %}
           {% for s in chosen %}
+            {% set run = s.latest %}
             <tr>
-              <td><a href="{{ url_for('main.detail', scenario_id=s.id) }}">{{ s.name }}</a></td>
-              <td class="num nowrap {{ 'good' if s.latest.meets_limit() else 'bad' }}"><span class="pill">{{ s.latest.worst_hourly_p95|wait(s.wait_limit) }}</span> {{ error_margin(s.latest.worst_hour_ci) }}</td>
-              <td class="num nowrap">{{ s.latest.mean_wait|num }} {{ error_margin(s.latest.ci.mean_wait) }}</td>
-              <td class="num">{{ s.latest.cost_per_day|num(0) }}</td>
-              <td class="num">{{ s.latest.paid_hours|num }}</td>
+              <td class="name-cell"><a href="{{ url_for('main.detail', scenario_id=s.id) }}">{{ s.name }}</a>
+                <span class="row-meta">{{ s.created_at.strftime('%d.%m.%Y %H:%M') }}{% if loop.first and chosen|length > 1 %} · с ним сравниваются остальные{% endif %}</span></td>
+              <td class="num nowrap {{ 'good' if run.meets_limit() else 'bad' }}"><span class="pill">{{ run.worst_hourly_p95|wait(s.wait_limit) }}</span> {{ error_margin(run.worst_hour_ci) }}
+                {% if not loop.first %}<span class="delta">{{ signed(run.worst_hourly_p95 - base.worst_hourly_p95) }}&nbsp;мин</span>{% endif %}</td>
+              <td class="num nowrap">{{ run.mean_wait|num }} {{ error_margin(run.ci.mean_wait) }}</td>
+              <td class="num">{{ run.cost_per_day|num(0) }}
+                {% if not loop.first %}<span class="delta">{{ signed(run.cost_per_day - base.cost_per_day, 0) }}&nbsp;₽</span>{% endif %}</td>
+              <td class="num">{{ run.paid_hours|num }}
+                {% if not loop.first %}<span class="delta">{{ signed(run.paid_hours - base.paid_hours) }}&nbsp;ч</span>{% endif %}</td>
             </tr>
           {% endfor %}
         </tbody>
@@ -55,6 +61,9 @@
     </div>
     <h2>Качество обслуживания и затраты</h2>
     <div class="chart-wrap"><img class="chart" src="data:image/svg+xml;base64,{{ image }}" alt="Сравнение сценариев"></div>
+    {% if hourly %}
+      <div class="chart-wrap"><img class="chart" src="data:image/svg+xml;base64,{{ hourly }}" alt="Ожидание по часам у выбранных сценариев"></div>
+    {% endif %}
     <p class="muted compare-note">«±» — погрешность моделирования (половина
       95&nbsp;% доверительного интервала). Все сценарии считаются на одних
       и тех же случайных числах (метод общих случайных чисел): при

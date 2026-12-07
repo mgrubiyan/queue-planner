@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import error_margin, day_table %}
+{% from "_macros.html" import error_margin, day_table, plural, signed %}
 {% block title %}{{ scenario.name }}{% endblock %}
 
 {% block content %}
@@ -25,6 +25,10 @@
       <button class="btn btn--primary" type="submit"
               title="Создаёт новый сценарий с подобранным расписанием">Подобрать расписание</button>
     </form>
+    {% endif %}
+    {% if origin %}
+    <a class="btn" href="{{ url_for('main.compare', ids=[origin.id, scenario.id]) }}"
+       title="Исходный и подобранный сценарии на одном графике">Сравнить с исходным</a>
     {% endif %}
     {# tojson экранирует кавычки, поэтому любое название безопасно в JS #}
     {# data-busy: двойной клик не отправит удаление второй раз (второй
@@ -129,6 +133,22 @@
     <div class="verdict verdict--bad verdict--note">{{ overload }}</div>
   {% endif %}
 
+  {% if changes %}
+    {# Главное о подборе сразу под итогом: насколько дороже и что это дало;
+       подробности по часам -- ниже, в «Что изменил подбор» #}
+    {% set source = plan %}
+    {% set cost_delta = run.cost_per_day - source.cost_per_day %}
+    {% set hours_delta = run.paid_hours - source.paid_hours %}
+    <div class="cards cards--3" aria-label="По сравнению с исходным сценарием">
+      <div class="card"><span class="card__value nowrap">{{ source.hourly_p95|max|wait(limit) }} → {{ run.worst_hourly_p95|wait(limit) }}&nbsp;мин</span>
+        худший {{ scenario.unit }} до и после подбора: 95&nbsp;% ждут не дольше, норматив {{ limit|num }}&nbsp;мин</div>
+      <div class="card"><span class="card__value">{{ signed(cost_delta, 0) }}&nbsp;₽{% if source.cost_per_day > 0 %}
+        <span class="ci">{{ signed(100 * cost_delta / source.cost_per_day, 0) }}&nbsp;%</span>{% endif %}</span>
+        затраты в день: {{ source.cost_per_day|num(0) }} → {{ run.cost_per_day|num(0) }}&nbsp;₽</div>
+      <div class="card"><span class="card__value">{{ signed(hours_delta) }}&nbsp;ч</span>
+        оплачено часов работы: {{ source.paid_hours|num }} → {{ run.paid_hours|num }}</div>
+    </div>
+  {% endif %}
   <div class="cards">
     <div class="card"><span class="card__value">{{ run.customers_per_day|num(0) }}</span>клиентов в день</div>
     <div class="card"><span class="card__value"><span class="nowrap">{{ run.mean_wait|num }} мин</span> {{ error_margin(ci.mean_wait) }}</span>среднее ожидание</div>
@@ -148,9 +168,8 @@
     {% set source = plan %}
     <h2>Что изменил подбор</h2>
     <p class="lead">
-      Исходный сценарий «{{ source.name }}»: {{ source.paid_hours|num }}&nbsp;ч работы
-      сотрудников, {{ source.cost_per_day|num(0) }}&nbsp;₽ в день. Подобранное расписание:
-      {{ run.paid_hours|num }}&nbsp;ч, {{ run.cost_per_day|num(0) }}&nbsp;₽.
+      Исходный сценарий —
+      {% if origin %}<a href="{{ url_for('main.detail', scenario_id=origin.id) }}">«{{ source.name }}»</a>{% else %}«{{ source.name }}»{% endif %}.
       {% if source.evaluations %}Подбор занял {{ source.elapsed|num }}&nbsp;с, проверено
       вариантов расписания: {{ source.evaluations }}.{% endif %}
       {% set units = 'часы' if scenario.hourly else 'интервалы' %}
@@ -204,7 +223,7 @@
       {# Смены на шкале дня (столбец -- интервал); то же самое текстом --
          в списке ниже #}
       <div class="gantt-wrap" aria-hidden="true">
-        <div class="gantt" style="--hours: {{ scenario.hours }}">
+        <div class="gantt" style="--hours: {{ scenario.hours }}; --slot: {{ scenario.slot }}">
           <span></span>
           {% for tick in scenario.ticks %}
             <span class="gantt__tick">{{ tick }}</span>
@@ -219,7 +238,7 @@
     <dl class="params">
       {% if scenario.shift_slots > 1 %}
         <dt>Смены по {{ scenario.shift_length|hours }}&nbsp;ч</dt>
-        <dd>{% for count, period in scenario.shifts %}{{ count }}&nbsp;чел. {{ period }}{% if not loop.last %}; {% endif %}{% endfor %}</dd>
+        <dd>{% for count, period in scenario.shifts %}<span class="nowrap">{{ count }}&nbsp;чел. {{ period }}</span>{% if not loop.last %}; {% endif %}{% endfor %}</dd>
       {% else %}
         <dt>Почасовой график</dt>
         <dd>оплачивается каждый час работы окна</dd>
@@ -300,7 +319,7 @@
     <dt>Поток по интервалам, клиентов за {{ scenario.slot }} мин</dt><dd>{{ scenario.arrivals|join(', ') }}</dd>
     <dt>Окна по интервалам</dt>
   {% endif %}
-  <dd>{{ scenario.windows|join(', ') }} (всего {{ scenario.window_hours|hours }} окно-часов)</dd>
+  <dd>{{ scenario.windows|join(', ') }} (всего {{ scenario.window_hours|hours }} {{ plural(scenario.window_hours, "окно-час", "окно-часа", "окно-часов") }})</dd>
   <dt>Окон в помещении</dt><dd>{{ scenario.max_windows }}</dd>
   <dt>Длина смены</dt>
   <dd>

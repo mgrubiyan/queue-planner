@@ -9,6 +9,21 @@
   {%- endif -%}
 {%- endmacro %}
 
+{# Слово после числа в нужной форме: 1 окно-час, 2 окно-часа, 5 окно-часов.
+   Дробное число (2,5) -- всегда «окно-часа», как «2,5 часа». #}
+{% macro plural(n, one, few, many) -%}
+  {%- if n is not integer -%}{{ few }}
+  {%- elif n % 10 == 1 and n % 100 != 11 -%}{{ one }}
+  {%- elif n % 10 in [2, 3, 4] and n % 100 not in [12, 13, 14] -%}{{ few }}
+  {%- else -%}{{ many }}{%- endif -%}
+{%- endmacro %}
+
+{# Разница со знаком: «+3 991», «−8,4», «0» #}
+{% macro signed(value, digits=1) -%}
+  {%- if value|round(digits) > 0 %}+{% elif value|round(digits) < 0 %}−{% endif -%}
+  {{ (value|abs)|num(digits) }}
+{%- endmacro %}
+
 {# wide -- поле во всю ширину раздела формы (длинные списки чисел) #}
 {% macro render_field(field, wide=false) %}
   <div class="field{% if wide %} field--wide{% endif %}{% if field.errors %} field--error{% endif %}">
@@ -103,7 +118,7 @@
         {% for s in scenarios %}
           {% set run = s.latest %}
           <tr>
-            <td>
+            <td class="name-cell">
               <a href="{{ url_for('main.detail', scenario_id=s.id) }}">{{ s.name }}</a>
               {# Одинаковые названия (демо, копии) различаются датой #}
               <span class="row-meta">{{ s.created_at.strftime('%d.%m.%Y %H:%M') }}</span>

@@ -20,7 +20,7 @@ from sqlalchemy.exc import OperationalError
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 import charts
-from explain import overload_note, plan_changes
+from explain import overload_note, plan_changes, plan_origin
 from formatting import csv_number, format_hours, format_number, format_wait
 from forms import MAX_ARRIVALS, MAX_HOURS, ActionForm, ScenarioForm
 from models import Scenario, db, upgrade_schema
@@ -261,6 +261,7 @@ def detail(scenario_id: int):
     return render_template("scenario_detail.html", scenario=scenario,
                            run=run, images=images,
                            changes=plan_changes(scenario),
+                           origin=plan_origin(scenario),
                            overload=overload_note(scenario),
                            action_form=ActionForm())
 
@@ -436,18 +437,31 @@ def compare():
     if too_many:
         chosen = chosen[:MAX_COMPARE]
         chosen_ids = {s.id for s in chosen}
-    image = None
+    # От старых к новым: первым идёт исходный вариант, с ним сравниваются
+    # остальные (разница -- в таблице под каждым значением)
+    chosen.reverse()
+    image = hourly = None
     if chosen:
         limits = {s.wait_limit for s in chosen}
+        limit = limits.pop() if len(limits) == 1 else None
+        # Одинаковые названия (копии демо) различаются датой, как в таблице
+        names = [s.name for s in chosen]
+        names = [f"{s.created_at:%d.%m %H:%M} · {s.name}"
+                 if names.count(s.name) > 1 else s.name for s in chosen]
         image = charts.compare_chart(
-            [s.name for s in chosen],
-            [s.latest.worst_hourly_p95 for s in chosen],
+            names, [s.latest.worst_hourly_p95 for s in chosen],
             [s.latest.cost_per_day for s in chosen],
-            [s.latest.worst_hour_ci for s in chosen],
-            limits.pop() if len(limits) == 1 else None)
+            [s.latest.worst_hour_ci for s in chosen], limit)
+        # По часам -- только если часы работы и шаг у всех одинаковые
+        if len(chosen) > 1 and len({(s.slot, tuple(s.slot_starts))
+                                    for s in chosen}) == 1:
+            hourly = charts.compare_hourly_chart(
+                names, chosen[0].slot_starts,
+                [[h["p95_wait"] for h in s.latest.details["hourly"]]
+                 for s in chosen], limit)
     return render_template("compare.html", scenarios=scenarios,
                            chosen=chosen, chosen_ids=chosen_ids,
-                           image=image, too_many=too_many,
+                           image=image, hourly=hourly, too_many=too_many,
                            max_compare=MAX_COMPARE)
 
 

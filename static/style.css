@@ -58,7 +58,7 @@
   --bar: #c9d3e1;          /* столбики потока */
   --bar-strong: #b9c3d2;
   --tile: #0e1726;         /* плашка с кодом ошибки */
-  /* Графики matplotlib -- на белом фоне в обеих темах */
+  /* Подложка графиков; сами SVG прозрачные и следуют теме */
   --chart-bg: #ffffff;
   color-scheme: light dark;
 
@@ -108,6 +108,7 @@
     --track: #263142;
     --track-bad: #3b2a21;
     --bar: #3a475b;
+    --chart-bg: var(--surface);
     --bar-strong: #4b596f;
     --tile: #222d40;
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
@@ -142,6 +143,9 @@ a:focus-visible, summary:focus-visible {
 h1 {
   font-size: 32px; line-height: 1.15; letter-spacing: -0.015em;
   font-weight: 750; color: var(--ink); margin: 0 0 20px;
+  /* Название сценария без пробелов («Отчёт_МФЦ_v3_финал») переносится
+     по буквам, а не растягивает страницу вбок */
+  overflow-wrap: anywhere;
 }
 h2 {
   font-size: 20px; line-height: 1.25; letter-spacing: -0.01em;
@@ -277,7 +281,8 @@ h3 { color: var(--ink); }
   background: var(--bad-fill); color: #fff; font-size: 13px; font-weight: 800;
 }
 .verdict--main {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  /* min(): на экране уже 300 px колонка не шире самой панели */
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
   gap: 18px 40px; align-items: center; padding: 22px 24px;
 }
 .verdict__status {
@@ -379,7 +384,7 @@ h3 { color: var(--ink); }
   align-items: flex-end; gap: 16px 24px; margin: 0 0 24px;
 }
 .page-head h1 { margin: 0; }
-.page-head p { margin: 6px 0 0; max-width: 640px; }
+.page-head p { margin: 6px 0 0; max-width: 640px; overflow-wrap: anywhere; }
 /* Заголовок и одна кнопка в строку: кнопка по линии текста заголовка */
 .page-head--inline { align-items: center; }
 .back {
@@ -407,6 +412,13 @@ h3 { color: var(--ink); }
 }
 .num { text-align: right !important; font-variant-numeric: tabular-nums; }
 .row-meta { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); }
+/* Разница с первым сценарием в сравнении -- мелко под значением */
+.delta { display: block; margin-top: 2px; font-size: 12px; font-weight: 500; color: var(--muted); white-space: nowrap; }
+/* Название без пробелов переносится, а не раздвигает таблицу так, что
+   последний столбец уходит за край; но столбец не уже 10em, иначе на
+   телефоне обычные названия рвались бы посреди слова */
+.name-cell { min-width: 10em; }
+.name-cell > a { overflow-wrap: anywhere; }
 .good { color: var(--ok); }
 .bad { color: var(--bad-text); font-weight: 600; }
 
@@ -450,6 +462,8 @@ h3 { color: var(--ink); }
   white-space: nowrap; cursor: help;
 }
 .card__value .ci { font-size: 0.56em; font-weight: 500; margin-left: 2px; }
+/* «Что изменил подбор»: три итога -- ожидание, затраты, часы */
+.cards--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 16px; }
 
 /* ---------- День по часам ----------
    Таблица «вывернута»: часы -- столбцы, показатели -- строки. Так день
@@ -506,16 +520,24 @@ h3 { color: var(--ink); }
 .gantt-wrap { overflow-x: auto; }
 .gantt {
   display: grid; row-gap: 8px; align-items: center;
-  grid-template-columns: 84px repeat(var(--hours), minmax(36px, 1fr));
+  /* Колонка -- интервал; при шаге 15 мин их вчетверо больше, чем часов,
+     поэтому минимальная ширина колонки пропорциональна шагу: день
+     помещается в ширину так же, как при шаге в час */
+  grid-template-columns: 84px repeat(var(--hours), minmax(calc(36px * var(--slot, 60) / 60), 1fr));
 }
 .gantt__tick {
-  padding-left: 6px; border-left: 1px solid var(--line);
+  padding-left: 6px; border-left: 1px solid var(--line); white-space: nowrap;
   font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums;
 }
+/* При шаге меньше часа риски -- только у подписанных целых часов */
+.gantt__tick:empty { border-left-color: transparent; }
 .gantt__label { grid-column: 1; font-size: 13px; color: var(--text-2); white-space: nowrap; }
 .gantt__bar {
   height: 30px; margin: 0 2px; padding: 0 10px; border-radius: 7px;
-  display: flex; align-items: center; overflow: hidden; white-space: nowrap;
+  /* Короткая смена не вмещает «09:00–13:00»: многоточие вместо обрезанной
+     посередине цифры (полный список смен -- под шкалой) */
+  display: block; line-height: 30px; overflow: hidden; white-space: nowrap;
+  text-overflow: ellipsis;
   background: var(--ink); color: var(--on-ink); font-size: 12px; font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -712,7 +734,7 @@ h3 { color: var(--ink); }
 .check {
   display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 14px;
   border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface);
-  cursor: pointer; font-size: 14px; line-height: 1.35;
+  cursor: pointer; font-size: 14px; line-height: 1.35; overflow-wrap: anywhere;
   transition: border-color 150ms ease, box-shadow 150ms ease,
               transform 160ms var(--ease-out);
 }
@@ -927,6 +949,7 @@ h3 { color: var(--ink); }
   .hero h1 { font-size: 32px; }
   .hero p { font-size: 16px; }
   .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cards--3 { grid-template-columns: minmax(0, 1fr); }
   .card { padding: 12px 14px; }
   .card__value { font-size: 20px; }
   .verdict--main { padding: 16px; }
@@ -972,7 +995,7 @@ h3 { color: var(--ink); }
   .load { min-width: 0; padding: 4px 6px; font-size: 12px; }
   .day tbody th { min-width: 96px; }
   /* Смены: шкала дня целиком в ширину телефона (8 часов -- без прокрутки) */
-  .gantt { grid-template-columns: 52px repeat(var(--hours), minmax(30px, 1fr)); }
+  .gantt { grid-template-columns: 52px repeat(var(--hours), minmax(calc(30px * var(--slot, 60) / 60), 1fr)); }
   .gantt__bar { padding: 0 8px; font-size: 11px; }
   /* На телефоне график шириной в экран нечитаем (подписи ~5 px):
      он остаётся крупным и прокручивается по горизонтали, как таблицы. */
@@ -987,4 +1010,19 @@ h3 { color: var(--ink); }
   .plan__n { font-size: 12px; }
   .plan__h { font-size: 10px; }
   .plan__stats dd { font-size: 17px; }
+}
+
+/* Совсем узкий экран (320–400 px) */
+@media (max-width: 400px) {
+  /* Пункты меню переносятся на вторую строку, а не уходят за край */
+  .nav { flex-wrap: wrap; overflow-x: visible; }
+  .nav a { min-height: 36px; padding: 6px 10px; }
+  /* Редактор по часам: строка целиком, вместе с «Нагрузкой», без прокрутки */
+  .hours__time { width: 40px; font-size: 13px; }
+  .hours__input { width: 48px; }
+  .stepper__btn { width: 30px; }
+  .stepper__input { width: 32px; }
+  .load { padding: 4px 4px; font-size: 11px; }
+  .hours__flow, .hours__win { gap: 4px; }
+  .hours__table thead th { white-space: normal; overflow-wrap: anywhere; }
 }

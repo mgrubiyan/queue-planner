@@ -21,5 +21,6 @@ Flask app: discrete-event simulation of a service-window queue plus a schedule p
 - Keep `app.py` under ~500 lines (the methodology counts it as poor style otherwise).
 - Prod is 1 gunicorn process × 4 threads in a 600 MB container: one calculation and one planner run at a time (`CALC_SLOT`, `PLANNER_SLOT`); keep peak memory of `run_days` low.
 - Every calculation creates a new `Run`; runs are never edited.
+- Charts are SVG in `<img>`, so page CSS can't recolour them: dark theme comes from `DARK_COLORS` in `charts.py` (a `<style>` injected into the SVG). Any new chart colour must work on both backgrounds or get a `DARK_COLORS` entry.
 - No per-browser scenario ownership before the defence (decided with the user).
 - PRs go against `main`, not stacked; no draft PRs.

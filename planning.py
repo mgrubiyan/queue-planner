@@ -111,6 +111,12 @@ def save_plan(source: Scenario, plan, elapsed: float) -> Scenario:
         shortage = shortage_message(source, worst)
     run = source.latest
     result.plan_source = {
+        # По номеру и времени создания страница результата находит
+        # исходный сценарий для ссылки и сравнения, а по номеру расчёта
+        # видит, что его с тех пор изменили (explain.plan_origin)
+        "id": source.id,
+        "created_at": source.created_at.isoformat(),
+        "run_id": run.id,
         "name": source.name,
         "windows": source.windows,
         "hourly_p95": [h["p95_wait"] for h in run.details["hourly"]],

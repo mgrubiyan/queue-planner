@@ -12,8 +12,14 @@ import base64
 import io
 import textwrap
 
+from functools import cache
+
+from matplotlib.colors import same_color
 from matplotlib.figure import Figure
-from matplotlib.ticker import FuncFormatter, MaxNLocator
+from matplotlib.font_manager import FontProperties, findfont
+from matplotlib.ft2font import FT2Font
+from matplotlib.text import Text
+from matplotlib.ticker import FuncFormatter, MaxNLocator, MultipleLocator
 
 from formatting import format_number
 from services import QUEUE_TAIL
@@ -26,6 +32,33 @@ LIMIT_COLOR = "#d9590b"
 TEXT_COLOR = "#1a2333"
 MUTED_COLOR = "#556070"
 BORDER_COLOR = "#c5ccd6"
+# Цвета, которые matplotlib берёт сам: подписи легенды и общий заголовок
+# (чёрный), фон и рамка легенды.
+DEFAULT_TEXT = "#000000"
+LEGEND_BG = "#ffffff"
+LEGEND_EDGE = "#cccccc"
+
+# Тёмная тема. График -- картинка <img>, стили страницы на неё не
+# действуют, поэтому SVG переключает цвета сам: в него встраивается
+# <style> с @media (prefers-color-scheme: dark), который подменяет
+# цвета, записанные matplotlib в атрибутах style. Фон у SVG прозрачный,
+# его даёт панель .chart-wrap -- светлая или тёмная, как вся страница.
+DARK_COLORS = {
+    TEXT_COLOR: "#dde3ec",
+    DEFAULT_TEXT: "#dde3ec",
+    MUTED_COLOR: "#8f9bac",
+    BORDER_COLOR: "#3b475a",
+    LEGEND_EDGE: "#3b475a",
+    LEGEND_BG: "#151d29",
+    P95_COLOR: "#7fb0f0",   # светлее среднего, как в светлой теме -- темнее
+    MEAN_COLOR: "#34507a",
+    LIMIT_COLOR: "#f07a33",
+}
+DARK_RULES = "".join(
+    f'[style*="{prop}: {light}"] {{ {prop}: {dark} !important; }}'
+    for light, dark in DARK_COLORS.items() for prop in ("fill", "stroke"))
+DARK_STYLE = ("<style>@media (prefers-color-scheme: dark) "
+              f"{{{DARK_RULES}}}</style>")
 
 
 def _style(ax) -> None:
@@ -42,11 +75,20 @@ def _style(ax) -> None:
 def _to_base64(fig: Figure) -> str:
     for ax in fig.axes:
         _style(ax)
+    # Текст без явного цвета (легенда, общий заголовок) matplotlib пишет
+    # в SVG без цвета, то есть чёрным, и тёмная тема его не находит
+    for text in fig.findobj(Text):
+        if same_color(text.get_color(), "black"):
+            text.set_color(TEXT_COLOR)
     buffer = io.BytesIO()
     # Date=None: без даты создания, одинаковые данные -- одинаковый файл.
-    fig.savefig(buffer, format="svg", bbox_inches="tight",
+    fig.savefig(buffer, format="svg", bbox_inches="tight", transparent=True,
                 metadata={"Date": None})
-    return base64.b64encode(buffer.getvalue()).decode("ascii")
+    svg = buffer.getvalue().decode("utf-8")
+    # <style> -- сразу после открывающего тега <svg ...>
+    tag_end = svg.index(">", svg.index("<svg")) + 1
+    svg = svg[:tag_end] + DARK_STYLE + svg[tag_end:]
+    return base64.b64encode(svg.encode("utf-8")).decode("ascii")
 
 
 def _error_bars(errors: list, values: list) -> list:
@@ -88,7 +130,7 @@ def hourly_chart(hourly: list, starts: list, limit: float,
         label += " (± погрешность)"
     ax.bar([i + 0.2 for i in x], p95, 0.4, color=P95_COLOR, label=label,
            yerr=yerr, capsize=3,
-           error_kw={"ecolor": "#1d2733", "elinewidth": 1})
+           error_kw={"ecolor": TEXT_COLOR, "elinewidth": 1})
     ax.axhline(limit, color=LIMIT_COLOR, linestyle="--",
                label=f"норматив {limit:g} мин")
     ax.set_xticks(list(x), tick_labels([starts[h["hour"]] for h in hourly]))
@@ -100,6 +142,13 @@ def hourly_chart(hourly: list, starts: list, limit: float,
     ax.legend(fontsize=8, ncol=3, loc="upper center",
               bbox_to_anchor=(0.5, -0.12), frameon=False)
     return _to_base64(fig)
+
+
+def clock_label(hour: float) -> str:
+    """Время суток в часах -> подпись оси: 9.25 -> «9:15». Через целые
+    минуты, чтобы 9.9999 не стало «9:60»."""
+    minutes = round(hour * 60)
+    return f"{minutes // 60}:{minutes % 60:02d}"
 
 
 # Сколько времени после закрытия показывает график очереди, мин. При
@@ -140,6 +189,13 @@ def queue_chart(queue: list, open_hour: float, hours: int,
     ax.set_xlabel("время суток, ч")
     ax.set_ylabel("человек в очереди")
     ax.set_ylim(bottom=0)  # при пустой очереди ось не уходит в минус
+    # Короткий день (час-два): деления по 15 или 30 мин с подписями
+    # «9:30», а не дробные часы «9.2»
+    day = hours * slot / 60
+    if day <= 4:
+        ax.xaxis.set_major_locator(MultipleLocator(0.25 if day <= 2 else 0.5))
+        ax.xaxis.set_major_formatter(
+            FuncFormatter(lambda x, _: clock_label(x)))
     ax.set_title("Средняя длина очереди")
     ax.grid(alpha=0.3)
     ax.legend(fontsize=8)
@@ -174,14 +230,72 @@ def histogram_chart(histogram: dict, share_waiting: float):
     return _to_base64(fig)
 
 
+@cache
+def _glyphs() -> frozenset:
+    """Коды символов, которые есть в шрифте графиков (DejaVu Sans)."""
+    return frozenset(FT2Font(findfont(FontProperties())).get_charmap())
+
+
+def drawable(name: str) -> str:
+    """Название без символов, которых нет в шрифте графиков (эмодзи
+    вроде 📮 или ⭐): вместо них рисовались бы пустые квадраты."""
+    kept = "".join(ch for ch in name if ord(ch) in _glyphs())
+    return " ".join(kept.split())
+
+
 def short_label(name: str, width: int = 30, lines: int = 2) -> str:
     """Длинное название -- в две строки, дальше обрезается: иначе подписи
     съедают весь график (полное название -- в таблице под ним)."""
-    parts = textwrap.wrap(name, width) or [""]
+    parts = textwrap.wrap(drawable(name), width) or [""]
     if len(parts) > lines:
         last = parts[lines - 1][:width - 1].rstrip()
         parts = parts[:lines - 1] + [last + "…"]
     return "\n".join(parts)
+
+
+def series_label(name: str, number: int, width: int = 30,
+                 lines: int = 2) -> str:
+    """Подпись сценария на графике. Название из одних эмодзи рисовать
+    нечем -- тогда «сценарий N» (N -- строка таблицы)."""
+    label = short_label(name, width, lines) or f"сценарий {number}"
+    # Подпись с «_» в начале matplotlib в легенду не берёт
+    return " " + label if label.startswith("_") else label
+
+
+# Линии сценариев на графике по часам: различимы и на светлом, и на
+# тёмном фоне; к цвету добавлен свой маркер -- различие не только цветом.
+# Оранжевого нет: им нарисован норматив.
+LINE_STYLES = [("#3b7dd8", "o"), ("#9b5de5", "s"), ("#2a9d8f", "^"),
+               ("#c9a227", "D"), ("#d1495b", "v"), ("#7a8699", "P")]
+
+
+def compare_hourly_chart(names: list, starts: list, p95: list,
+                         limit: float | None = None) -> str:
+    """95-й процентиль ожидания по часам для нескольких сценариев с
+    одинаковыми часами работы: видно, в какие часы один вариант лучше
+    другого. starts -- начало интервалов (минуты от полуночи)."""
+    fig = Figure(figsize=(10, 3.6))
+    ax = fig.subplots()
+    x = range(len(starts))
+    for i, (name, values) in enumerate(zip(names, p95)):
+        color, marker = LINE_STYLES[i % len(LINE_STYLES)]
+        ax.plot(x, values, color=color, marker=marker, markersize=4,
+                linewidth=1.6, label=series_label(name, i + 1, 40))
+    if limit is not None:
+        ax.axhline(limit, color=LIMIT_COLOR, linestyle="--",
+                   label=f"норматив {limit:g} мин")
+    ax.set_xticks(list(x), tick_labels(starts))
+    ax.set_ylabel("95 % ждут не дольше, мин")
+    ax.set_ylim(bottom=0)
+    ax.yaxis.set_major_formatter(
+        FuncFormatter(lambda v, _: format_number(v, 0)))
+    ax.grid(axis="y", alpha=0.3)
+    ax.set_title("Ожидание по часам")
+    legend = ax.legend(fontsize=8, loc="upper center", ncols=2,
+                       bbox_to_anchor=(0.5, -0.12), frameon=False)
+    for text in legend.get_texts():
+        text.set_parse_math(False)  # «$» в названии -- не формула
+    return _to_base64(fig)
 
 
 def compare_chart(names: list, p95: list, costs: list,
@@ -207,7 +321,8 @@ def compare_chart(names: list, p95: list, costs: list,
         left.text(limit, 1.01, f"норматив {limit:g} мин",
                   transform=left.get_xaxis_transform(), ha="center",
                   va="bottom", fontsize=8, color=LIMIT_COLOR)
-    left.set_yticks(list(y), [short_label(n) for n in names])
+    left.set_yticks(list(y), [series_label(n, i + 1)
+                              for i, n in enumerate(names)])
     # Названия вводят пользователи: «$» в них -- обычный символ, а не
     # начало формулы matplotlib (иначе «$\foo$» уронил бы страницу).
     for label in left.get_yticklabels():
@@ -215,6 +330,11 @@ def compare_chart(names: list, p95: list, costs: list,
     left.invert_yaxis()
     left.set_xlabel("худший интервал: 95 % ждут не дольше, мин")
     left.grid(axis="x", alpha=0.3)
+    # При перегрузке процентиль доходит до сотен тысяч минут: числа
+    # с пробелами и не больше пяти делений, иначе подписи слипаются
+    left.xaxis.set_major_formatter(
+        FuncFormatter(lambda x, _: format_number(x, 0)))
+    left.xaxis.set_major_locator(MaxNLocator(nbins=5))
     right.barh(list(y), costs, height=0.6, color=MEAN_COLOR)
     right.set_yticks(list(y), [""] * len(names))
     right.invert_yaxis()

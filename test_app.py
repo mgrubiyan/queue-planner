@@ -1,4 +1,5 @@
 """Тесты веб-приложения через тестовый клиент Flask."""
+import base64
 import os
 import re
 import sqlite3
@@ -576,6 +577,53 @@ class AppTest(unittest.TestCase):
         self.assertIn("Что изменил подбор", page)
         self.assertIn("норматив нарушался", page)
 
+    def test_planned_page_links_source(self):
+        source_id = self.create(windows="1, 1, 1")
+        response = self.client.post(f"/scenarios/{source_id}/optimize")
+        new_id = int(response.headers["Location"].rsplit("/", 1)[-1])
+        page = self.client.get(f"/scenarios/{new_id}").get_data(as_text=True)
+        # Итог подбора сразу под вердиктом: окон стало больше -- дороже
+        self.assertIn("до и после подбора", page)
+        self.assertRegex(page, r'card__value">\+')
+        self.assertIn(f'href="/scenarios/{source_id}">«Тестовый пункт»</a>',
+                      page)
+        self.assertIn(f'href="/compare?ids={source_id}&amp;ids={new_id}"',
+                      page)
+
+        # Снимок без номера (подобран до появления ссылки) -- без ссылки
+        with self.app.app_context():
+            plan = db.session.get(Scenario, new_id)
+            snapshot = plan.plan_source
+            plan.plan_source = {k: v for k, v in snapshot.items()
+                                if k not in ("id", "created_at")}
+            db.session.commit()
+        page = self.client.get(f"/scenarios/{new_id}").get_data(as_text=True)
+        self.assertNotIn("Сравнить с исходным", page)
+        self.assertIn("до и после подбора", page)
+
+        # Исходный удалён -- ни ссылки, ни кнопки, итог остаётся
+        with self.app.app_context():
+            plan = db.session.get(Scenario, new_id)
+            plan.plan_source = snapshot
+            db.session.commit()
+        self.client.post(f"/scenarios/{source_id}/delete")
+        page = self.client.get(f"/scenarios/{new_id}").get_data(as_text=True)
+        self.assertNotIn("Сравнить с исходным", page)
+        self.assertNotIn(f'href="/scenarios/{source_id}"', page)
+        self.assertIn("«Тестовый пункт»", page)
+
+    def test_planned_page_drops_link_to_edited_source(self):
+        source_id = self.create(windows="1, 1, 1")
+        response = self.client.post(f"/scenarios/{source_id}/optimize")
+        new_id = int(response.headers["Location"].rsplit("/", 1)[-1])
+        self.client.post(f"/scenarios/{source_id}/edit",
+                         data={**VALID, "windows": "4, 4, 4"})
+        page = self.client.get(f"/scenarios/{new_id}").get_data(as_text=True)
+        # Исходный уже другой: сравнение с ним ничего не скажет о подборе
+        self.assertNotIn("Сравнить с исходным", page)
+        self.assertNotIn(f'href="/scenarios/{source_id}"', page)
+        self.assertIn("до и после подбора", page)
+
     def test_optimize_respects_room(self):
         # 40 чел/ч по 4 мин -- нужно хотя бы 3 окна, а в помещении 2.
         source_id = self.create(windows="1, 1, 1", max_windows="2")
@@ -633,6 +681,43 @@ class AppTest(unittest.TestCase):
         page = self.client.get(f"/compare?ids={scenario_id}")
         self.assertEqual(page.status_code, 200)
 
+    def test_compare_against_first(self):
+        # Старый сценарий -- первый, с ним сравниваются остальные
+        base = self.create(name="Было", windows="1, 1, 1")
+        more = self.create(name="Стало", windows="3, 3, 3")
+        text = self.client.get(f"/compare?ids={more}&ids={base}").get_data(
+            as_text=True)
+        self.assertLess(text.index(">Было</a>"), text.index(">Стало</a>"))
+        self.assertIn("с ним сравниваются остальные", text)
+        # Окон больше -- дороже (у исходного часть разницы съедают
+        # сверхурочные: очередь с одним окном расходится долго), ждут меньше
+        self.assertRegex(text, r'class="delta">\+\d')
+        self.assertRegex(text, r'class="delta">−[\d,]+&nbsp;мин')
+        # Часы работы одинаковые -- есть и график по часам
+        self.assertIn("Ожидание по часам у выбранных", text)
+
+    def test_compare_hourly_needs_same_hours(self):
+        first = self.create(name=r"Касса $\foo$")
+        other = self.create(name=r"Касса $x^$", arrivals="20, 40",
+                            windows="2, 3")
+        same = self.create(name="Та же смена")
+        text = self.client.get(f"/compare?ids={first}&ids={other}").get_data(
+            as_text=True)
+        self.assertNotIn("Ожидание по часам у выбранных", text)
+        # Один интервал, но разный шаг: час и полчаса на одну точку
+        # не кладутся
+        half = self.create(name="Полчаса", arrivals="20", windows="2",
+                           slot_minutes="30")
+        hour = self.create(name="Час", arrivals="20", windows="2")
+        text = self.client.get(f"/compare?ids={half}&ids={hour}").get_data(
+            as_text=True)
+        self.assertNotIn("Ожидание по часам у выбранных", text)
+        # «$» в легенде графика по часам -- не формула
+        page = self.client.get(f"/compare?ids={first}&ids={same}")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("Ожидание по часам у выбранных",
+                      page.get_data(as_text=True))
+
     def test_compare_capped(self):
         from unittest import mock
         ids = [self.create(name=f"Пункт {n}") for n in range(3)]
@@ -643,6 +728,10 @@ class AppTest(unittest.TestCase):
         self.assertIn("не больше 2 сценариев", text)
         self.assertEqual(text.count('type="checkbox" name="ids"'), 3)
         self.assertEqual(text.count(" checked"), 2)
+        # Остаются самые новые из отмеченных, первым -- старший из них
+        self.assertNotIn(f'href="/scenarios/{ids[0]}"', text)
+        self.assertLess(text.index(f'href="/scenarios/{ids[1]}"'),
+                        text.index(f'href="/scenarios/{ids[2]}"'))
 
     def test_one_planner_at_a_time(self):
         # Пока идёт чужой подбор, второй сразу получает объяснение,
@@ -792,6 +881,67 @@ class AppTest(unittest.TestCase):
         self.assertEqual(long.count("\n"), 1)
         self.assertTrue(long.endswith("…"))
         self.assertLessEqual(max(len(x) for x in long.split("\n")), 30)
+
+    def test_chart_labels_drop_emoji(self):
+        # В шрифте графиков эмодзи нет: вместо них были бы пустые квадраты
+        from charts import short_label
+        self.assertEqual(short_label("Почта 📮 отделение 🎄"),
+                         "Почта отделение")
+        self.assertEqual(short_label("Филиал № 3 — «Север»"),
+                         "Филиал № 3 — «Север»")
+        self.assertEqual(short_label("⭐ Касса ✅"), "Касса")
+
+    def test_hourly_compare_legend_keeps_every_line(self):
+        # Подписи из одних эмодзи или с «_» в начале matplotlib опускал
+        import charts
+        svg = base64.b64decode(charts.compare_hourly_chart(
+            ["_b", "🎄", "Касса"], [540, 600], [[1, 2], [2, 3], [3, 4]],
+            10)).decode("utf-8")
+        for label in ("_b", "сценарий 2", "Касса"):
+            self.assertIn(label, svg)
+        # И на основном графике сравнения у такой полосы есть подпись
+        svg = base64.b64decode(charts.compare_chart(
+            ["🎄", "Касса"], [1, 2], [100, 200], [None, None])).decode()
+        self.assertIn("сценарий 1", svg)
+
+    def test_compare_tells_same_names_apart(self):
+        first = self.create(name="Пункт")
+        second = self.create(name="Пункт", windows="3, 3, 3")
+        with self.app.app_context():
+            date = db.session.get(Scenario, first).created_at
+        page = self.client.get(f"/compare?ids={first}&ids={second}")
+        svg = base64.b64decode(re.findall(
+            r'base64,([^"]+)', page.get_data(as_text=True))[-1]).decode()
+        self.assertIn(f"{date:%d.%m %H:%M} · Пункт", svg)
+
+    def test_charts_follow_dark_theme(self):
+        import charts
+        svg = base64.b64decode(charts.queue_chart(
+            [1.0] * 200, 9, 3)).decode("utf-8")
+        self.assertIn("prefers-color-scheme: dark", svg)
+        # Ни одного цвета, который тёмная тема не подменяет: текст без
+        # явного цвета был бы чёрным на тёмной панели
+        drawn = svg.split("</style>", 1)[1]
+        self.assertNotIn("fill: #000000", drawn)
+        self.assertIn(f"fill: {charts.TEXT_COLOR}", drawn)  # заголовок
+
+    def test_short_day_axis_in_minutes(self):
+        # День в один час: деления «9:15», а не дробные часы «9.2»
+        import charts
+        svg = base64.b64decode(charts.queue_chart(
+            [1.0] * 100, 9, 1)).decode("utf-8")
+        self.assertIn("<!-- 9:15 -->", svg)
+        self.assertNotIn("<!-- 9.2 -->", svg)
+
+    def test_window_hours_plural(self):
+        for arrivals, windows, words in (
+                ("20, 40, 20", "2, 3, 2", "всего 7 окно-часов"),
+                ("20", "1", "всего 1 окно-час"),
+                ("20, 20", "1, 1", "всего 2 окно-часа")):
+            scenario_id = self.create(arrivals=arrivals, windows=windows)
+            text = self.client.get(f"/scenarios/{scenario_id}").get_data(
+                as_text=True)
+            self.assertIn(words, text)
 
     def test_demo(self):
         response = self.client.post("/demo")
