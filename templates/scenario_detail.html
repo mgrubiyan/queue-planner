@@ -213,107 +213,107 @@
       <span class="daychart__mode" data-role="mode" data-js hidden>текущее расписание</span>
     </div>
     <div class="panel daychart__panel">
-    <div class="daychart__head">
-      <p class="daychart__lead">
-        Столбик — сколько ждут 95&nbsp;% клиентов{% if cis %}, черта на нём —
-        погрешность{% endif %}; пунктир — норматив {{ limit|num }}&nbsp;мин.
-        Клетки — места в зале, закрашены открытые окна.
-        <span data-js hidden>Тяните клетки: пока тянете, контур показывает
-        оценку по формуле Эрланга&nbsp;C — мгновенную, но не знающую, что
-        очередь переходит из {{ 'часа в час' if scenario.hourly else 'интервала в интервал' }}.
-        Отпустите — сервер прогонит имитацию на тех же клиентах, что и вся страница.</span>
-      </p>
-      <dl class="daychart__stats">
-        <div><dt>худший {{ scenario.unit }}</dt>
-          <dd data-role="worst" class="{{ '' if ok else 'is-bad' }}">{{ worst|wait(limit) }}&nbsp;мин{% if worst_i is not none %} <small>{{ scenario.hour_labels[worst_i] }}</small>{% endif %}</dd></div>
-        <div><dt>окно-часов</dt>
-          <dd data-role="hours">{{ scenario.window_hours|hours }}</dd></div>
-        <div><dt>затраты в день</dt>
-          <dd data-role="cost">{{ run.cost_per_day|num(0) }}&nbsp;₽</dd></div>
-      </dl>
-    </div>
+      <div class="daychart__head">
+        <p class="daychart__lead">
+          Столбик — сколько ждут 95&nbsp;% клиентов{% if cis %}, черта на нём —
+          погрешность{% endif %}; пунктир — норматив {{ limit|num }}&nbsp;мин.
+          Клетки — места в зале, закрашены открытые окна.
+          <span data-js hidden>Тяните клетки: пока тянете, контур показывает
+          оценку по формуле Эрланга&nbsp;C — мгновенную, но не знающую, что
+          очередь переходит из {{ 'часа в час' if scenario.hourly else 'интервала в интервал' }}.
+          Отпустите — сервер прогонит имитацию на тех же клиентах, что и вся страница.</span>
+        </p>
+        <dl class="daychart__stats">
+          <div><dt>худший {{ scenario.unit }}</dt>
+            <dd data-role="worst" class="{{ '' if ok else 'is-bad' }}">{{ worst|wait(limit) }}&nbsp;мин{% if worst_i is not none %} <small>{{ scenario.hour_labels[worst_i] }}</small>{% endif %}</dd></div>
+          <div><dt>окно-часов</dt>
+            <dd data-role="hours">{{ scenario.window_hours|hours }}</dd></div>
+          <div><dt>затраты в день</dt>
+            <dd data-role="cost">{{ run.cost_per_day|num(0) }}&nbsp;₽</dd></div>
+        </dl>
+      </div>
 
-    <div class="day-wrap daychart__wrap" data-role="chart"
-         style="--cell: {{ cell }}px; --limit-at: {{ (100 * limit / top)|round(2) }}%">
-      <table class="day">
-        <thead>
-          <tr>
-            <th scope="col"><span class="sr-only">Показатель</span></th>
-            {% for label in scenario.clocks %}<th scope="col">{{ label }}</th>{% endfor %}
-          </tr>
-        </thead>
-        <tbody>
-          <tr class="daychart__bars-row">
-            <th scope="row">95&nbsp;% ждут ≤, мин</th>
-            {% for v in p95s %}
-              {% set bad = v > limit %}
-              <td>
-                <div class="daychart__bars" style="--k: {{ loop.index0 }}">
-                  <i class="daychart__sim{{ ' is-bad' if bad }}" style="height: {{ (100 * [v, top]|min / top)|round(1) }}%"></i>
-                  {% set margin = cis[loop.index0] if cis else none %}
-                  {% if margin %}
-                    {% set lo = [v - margin, 0]|max %}
-                    {% set hi = [v + margin, top]|min %}
-                    {% if hi > lo %}
-                      <i class="daychart__ci" style="bottom: {{ (100 * lo / top)|round(1) }}%; height: {{ (100 * (hi - lo) / top)|round(1) }}%"></i>
-                    {% endif %}
-                  {% endif %}
-                  <i class="daychart__erl"></i>
-                  <span class="daychart__val{{ ' is-bad' if bad }}">{{ v|wait(limit) }}</span>
-                </div>
-                <span class="sr-only daychart__ci-text">{{ error_margin(margin) }}</span>
-              </td>
-            {% endfor %}
-          </tr>
-          <tr>
-            <th scope="row">Окон (из&nbsp;{{ room }} в&nbsp;зале)</th>
-            {% for w in scenario.windows %}
-              <td>
-                <span class="daychart__slider"><span class="slots" aria-hidden="true">{% for k in range(room) %}<i class="slot{{ ' slot--on' if k < w }}"></i>{% endfor %}</span></span>
-                <span class="daychart__count">{{ w }}</span>
-              </td>
-            {% endfor %}
-          </tr>
-          {# Строка «На смене» нужна, только если где-то сотрудников больше, чем окон #}
-          {% if on_shift != scenario.windows %}
+      <div class="day-wrap daychart__wrap" data-role="chart"
+           style="--cell: {{ cell }}px; --limit-at: {{ (100 * limit / top)|round(2) }}%">
+        <table class="day">
+          <thead>
             <tr>
-              <th scope="row">На смене</th>
-              {% for n in on_shift %}<td>{{ n }}</td>{% endfor %}
+              <th scope="col"><span class="sr-only">Показатель</span></th>
+              {% for label in scenario.clocks %}<th scope="col">{{ label }}</th>{% endfor %}
             </tr>
-          {% endif %}
-          {% set busiest = customers|max or 1 %}
-          <tr>
-            <th scope="row">Клиентов (в среднем)</th>
-            {% for c in customers %}
-              <td><i class="day__bar" style="height: {{ (6 + 34 * c / busiest)|round|int }}px"></i>{{ c|num }}</td>
-            {% endfor %}
-          </tr>
-          <tr>
-            <th scope="row">Среднее ожидание, мин</th>
-            {% for m in means %}<td class="daychart__mean">{{ m|num }}</td>{% endfor %}
-          </tr>
-        </tbody>
-      </table>
-    </div>
+          </thead>
+          <tbody>
+            <tr class="daychart__bars-row">
+              <th scope="row">95&nbsp;% ждут ≤, мин</th>
+              {% for v in p95s %}
+                {% set bad = v > limit %}
+                <td>
+                  <div class="daychart__bars" style="--k: {{ loop.index0 }}">
+                    <i class="daychart__sim{{ ' is-bad' if bad }}" style="height: {{ (100 * [v, top]|min / top)|round(1) }}%"></i>
+                    {% set margin = cis[loop.index0] if cis else none %}
+                    {% if margin %}
+                      {% set lo = [v - margin, 0]|max %}
+                      {% set hi = [v + margin, top]|min %}
+                      {% if hi > lo %}
+                        <i class="daychart__ci" style="bottom: {{ (100 * lo / top)|round(1) }}%; height: {{ (100 * (hi - lo) / top)|round(1) }}%"></i>
+                      {% endif %}
+                    {% endif %}
+                    <i class="daychart__erl"></i>
+                    <span class="daychart__val{{ ' is-bad' if bad }}">{{ v|wait(limit) }}</span>
+                  </div>
+                  <span class="sr-only daychart__ci-text">{{ error_margin(margin) }}</span>
+                </td>
+              {% endfor %}
+            </tr>
+            <tr>
+              <th scope="row">Окон (из&nbsp;{{ room }} в&nbsp;зале)</th>
+              {% for w in scenario.windows %}
+                <td>
+                  <span class="daychart__slider"><span class="slots" aria-hidden="true">{% for k in range(room) %}<i class="slot{{ ' slot--on' if k < w }}"></i>{% endfor %}</span></span>
+                  <span class="daychart__count">{{ w }}</span>
+                </td>
+              {% endfor %}
+            </tr>
+            {# Строка «На смене» нужна, только если где-то сотрудников больше, чем окон #}
+            {% if on_shift != scenario.windows %}
+              <tr>
+                <th scope="row">На смене</th>
+                {% for n in on_shift %}<td>{{ n }}</td>{% endfor %}
+              </tr>
+            {% endif %}
+            {% set busiest = customers|max or 1 %}
+            <tr>
+              <th scope="row">Клиентов (в среднем)</th>
+              {% for c in customers %}
+                <td><i class="day__bar" style="height: {{ (6 + 34 * c / busiest)|round|int }}px"></i>{{ c|num }}</td>
+              {% endfor %}
+            </tr>
+            <tr>
+              <th scope="row">Среднее ожидание, мин</th>
+              {% for m in means %}<td class="daychart__mean">{{ m|num }}</td>{% endfor %}
+            </tr>
+          </tbody>
+        </table>
+      </div>
 
-    <div class="daychart__foot">
-      <p class="daychart__legend" aria-hidden="true">
-        <span><i class="daychart__key daychart__key--sim"></i>имитация, {{ scenario.days }}&nbsp;дней</span>
-        <span><i class="daychart__key daychart__key--bad"></i>норматив нарушен</span>
-        <span data-js hidden><i class="daychart__key daychart__key--erl"></i>по формуле Эрланга</span>
-        <span><i class="daychart__key daychart__key--limit"></i>норматив {{ limit|num }}&nbsp;мин</span>
-      </p>
-      <a href="{{ url_for('main.export', scenario_id=scenario.id) }}" download>Скачать таблицу (CSV для Excel)</a>
-    </div>
-    <p class="daychart__status" data-role="status" aria-live="polite" data-js hidden></p>
-    <div class="actions" data-js hidden>
-      <button class="btn" type="button" data-role="reset">Как сейчас</button>
-      <button class="btn" type="button" data-role="erlang"
-              title="В каждом интервале — наименьшее число окон, при котором норматив выполнен по формуле">Окна по Эрлангу</button>
-      <button class="btn btn--primary" type="button" data-role="live">Показать в живом дне</button>
-      <a class="btn" data-role="save" href="{{ url_for('main.create', copy=scenario.id) }}"
-         title="Откроется форма нового сценария с этими окнами">Сохранить как новый сценарий</a>
-    </div>
+      <div class="daychart__foot">
+        <p class="daychart__legend" aria-hidden="true">
+          <span><i class="daychart__key daychart__key--sim"></i>имитация, {{ scenario.days }}&nbsp;дней</span>
+          <span><i class="daychart__key daychart__key--bad"></i>норматив нарушен</span>
+          <span data-js hidden><i class="daychart__key daychart__key--erl"></i>по формуле Эрланга</span>
+          <span><i class="daychart__key daychart__key--limit"></i>норматив {{ limit|num }}&nbsp;мин</span>
+        </p>
+        <a href="{{ url_for('main.export', scenario_id=scenario.id) }}" download>Скачать таблицу (CSV для Excel)</a>
+      </div>
+      <p class="daychart__status" data-role="status" aria-live="polite" data-js hidden></p>
+      <div class="actions" data-js hidden>
+        <button class="btn" type="button" data-role="reset">Как сейчас</button>
+        <button class="btn" type="button" data-role="erlang"
+                title="В каждом интервале — наименьшее число окон, при котором норматив выполнен по формуле">Окна по Эрлангу</button>
+        <button class="btn btn--primary" type="button" data-role="live">Показать в живом дне</button>
+        <a class="btn" data-role="save" href="{{ url_for('main.create', copy=scenario.id) }}"
+           title="Откроется форма нового сценария с этими окнами">Сохранить как новый сценарий</a>
+      </div>
     </div>
   </section>
 
