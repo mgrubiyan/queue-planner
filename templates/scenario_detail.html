@@ -194,7 +194,7 @@
   {% set cell = [5, [14, (150 // room) - 3]|min]|max %}
   {% set cis = ci.hourly_p95 if ci else none %}
   {% set on_shift = scenario.staff_on_shift %}
-  <section class="panel daychart" id="hours" aria-labelledby="hours-title" data-fold
+  <section class="daychart" id="hours" aria-labelledby="hours-title" data-fold
            data-try-url="{{ url_for('main.try_schedule', scenario_id=scenario.id) }}"
            data-arrivals='{{ scenario.arrivals|tojson }}'
            data-windows='{{ scenario.windows|tojson }}'
@@ -207,22 +207,22 @@
            data-days="{{ scenario.days }}"
            data-cost="{{ run.cost_per_day }}"
            data-p95='{{ p95s|tojson }}'>
+    {# Заголовок -- над карточкой, как у остальных разделов #}
+    <div class="daychart__title">
+      <h2 class="sec" id="hours-title">По {{ units_dat }}</h2>
+      <span class="daychart__mode" data-role="mode" data-js hidden>текущее расписание</span>
+    </div>
+    <div class="panel daychart__panel">
     <div class="daychart__head">
-      <div class="daychart__intro">
-        <div class="daychart__title">
-          <h2 class="sec" id="hours-title">По {{ units_dat }}</h2>
-          <span class="daychart__mode" data-role="mode" data-js hidden>текущее расписание</span>
-        </div>
-        <p class="daychart__lead">
-          Столбик — сколько ждут 95&nbsp;% клиентов{% if cis %}, черта на нём —
-          погрешность{% endif %}; пунктир — норматив {{ limit|num }}&nbsp;мин.
-          Клетки — места в зале, закрашены открытые окна.
-          <span data-js hidden>Тяните клетки: пока тянете, контур показывает
-          оценку по формуле Эрланга&nbsp;C — мгновенную, но не знающую, что
-          очередь переходит из {{ 'часа в час' if scenario.hourly else 'интервала в интервал' }}.
-          Отпустите — сервер прогонит имитацию на тех же клиентах, что и вся страница.</span>
-        </p>
-      </div>
+      <p class="daychart__lead">
+        Столбик — сколько ждут 95&nbsp;% клиентов{% if cis %}, черта на нём —
+        погрешность{% endif %}; пунктир — норматив {{ limit|num }}&nbsp;мин.
+        Клетки — места в зале, закрашены открытые окна.
+        <span data-js hidden>Тяните клетки: пока тянете, контур показывает
+        оценку по формуле Эрланга&nbsp;C — мгновенную, но не знающую, что
+        очередь переходит из {{ 'часа в час' if scenario.hourly else 'интервала в интервал' }}.
+        Отпустите — сервер прогонит имитацию на тех же клиентах, что и вся страница.</span>
+      </p>
       <dl class="daychart__stats">
         <div><dt>худший {{ scenario.unit }}</dt>
           <dd data-role="worst" class="{{ '' if ok else 'is-bad' }}">{{ worst|wait(limit) }}&nbsp;мин{% if worst_i is not none %} <small>{{ scenario.hour_labels[worst_i] }}</small>{% endif %}</dd></div>
@@ -313,6 +313,7 @@
       <button class="btn btn--primary" type="button" data-role="live">Показать в живом дне</button>
       <a class="btn" data-role="save" href="{{ url_for('main.create', copy=scenario.id) }}"
          title="Откроется форма нового сценария с этими окнами">Сохранить как новый сценарий</a>
+    </div>
     </div>
   </section>
 
