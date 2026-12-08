@@ -9,6 +9,23 @@
   {%- endif -%}
 {%- endmacro %}
 
+{# Длительность ожидания. При перегрузке очередь копится сутками, и
+   «103 597,5 мин» не читается и не помещается в ячейку: от 1000 мин --
+   часы, от 48 ч -- сутки, всегда с единицей. Меньше 1000 мин -- минуты
+   (с нормативом limit -- как фильтр wait); unit=false -- без «мин», когда
+   единица уже в заголовке. То же в JS -- longWait в static/erlang.js. #}
+{% macro minutes(v, limit=none, unit=true) -%}
+  {%- if v >= 2880 -%}{{ (v / 1440)|num(0 if v >= 14400 else 1) }}&nbsp;сут
+  {%- elif v >= 1000 -%}{{ (v / 60)|num }}&nbsp;ч
+  {%- else -%}{{ v|wait(limit) if limit is not none else v|num }}{% if unit %}&nbsp;мин{% endif %}
+  {%- endif -%}
+{%- endmacro %}
+
+{# Погрешность ожидания v -- в тех же единицах, что показывает minutes(v) #}
+{% macro wait_margin(v, margin) -%}
+  {{ error_margin(margin, 1 / 1440 if v >= 2880 else (1 / 60 if v >= 1000 else 1)) }}
+{%- endmacro %}
+
 {# Слово после числа в нужной форме: 1 окно-час, 2 окно-часа, 5 окно-часов.
    Дробное число (2,5) -- всегда «окно-часа», как «2,5 часа». #}
 {% macro plural(n, one, few, many) -%}
@@ -97,7 +114,7 @@
         <tr>
           <th scope="row">95&nbsp;% ждут не&nbsp;дольше, мин</th>
           {% for v in p95 %}
-            <td><span class="chip chip--{{ 'bad' if v > limit else 'ok' }}">{{ v|wait(limit) }}</span></td>
+            <td><span class="chip chip--{{ 'bad' if v > limit else 'ok' }}">{{ minutes(v, limit, false) }}</span></td>
           {% endfor %}
         </tr>
       </tbody>
@@ -131,7 +148,7 @@
               <span class="row-meta">{{ s.created_at.strftime('%d.%m.%Y %H:%M') }}</span>
             </td>
             {% if run %}
-              <td class="num {{ 'good' if run.meets_limit() else 'bad' }}" data-label="95&nbsp;% ждут не&nbsp;дольше в худший интервал, мин"><span class="pill">{{ run.worst_hourly_p95|wait(s.wait_limit) }}</span></td>
+              <td class="num {{ 'good' if run.meets_limit() else 'bad' }}" data-label="95&nbsp;% ждут не&nbsp;дольше в худший интервал, мин"><span class="pill">{{ minutes(run.worst_hourly_p95, s.wait_limit, false) }}</span></td>
             {% else %}
               <td class="num" data-label="95&nbsp;% ждут не&nbsp;дольше в худший интервал, мин">—</td>
             {% endif %}

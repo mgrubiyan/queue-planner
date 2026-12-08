@@ -36,6 +36,12 @@
     });
   }
 
+  // Как макрос minutes: долгое -- в часах или сутках (longWait из
+  // erlang.js), иначе минуты; «мин» -- если unit
+  function durationText(value, limit, unit = true) {
+    return longWait(value) ?? wait(value, limit) + (unit ? "\u00a0мин" : "");
+  }
+
   function plural(n, forms) {
     const tens = n % 100;
     const ones = n % 10;
@@ -153,7 +159,8 @@
           c.sim.style.height = height(p95);
           c.sim.classList.toggle("is-bad", p95 > limit);
           c.value.classList.toggle("is-bad", p95 > limit);
-          c.value.textContent = shown === base ? c.valueText : wait(p95, limit);
+          c.value.textContent = shown === base ? c.valueText
+            : durationText(p95, limit, false);
           c.mean.textContent = trial ? "—" : c.meanText;
         });
       }
@@ -185,7 +192,7 @@
         const worst = Math.max(...fresh.hourly_p95);
         const at = fresh.hourly_p95.indexOf(worst);
         bad = worst > limit;
-        worstText = `${wait(worst, limit)}&nbsp;мин <small>${labels[at]}</small>`;
+        worstText = `${durationText(worst, limit)} <small>${labels[at]}</small>`;
         price = `${whole.format(fresh.cost)}&nbsp;₽`;
         if (trial) {
           price += ` <small>${signed(fresh.cost - fresh.base_cost, whole)}</small>`;

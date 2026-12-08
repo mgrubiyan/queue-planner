@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import error_margin, plural, signed, sparkline %}
+{% from "_macros.html" import error_margin, minutes, plural, signed, sparkline, wait_margin %}
 {% block title %}{{ scenario.name }}{% endblock %}
 {# Страница результатов шире остальных: итог, графики и таблицы стоят
    в два столбца #}
@@ -94,7 +94,7 @@
     </p>
     <p class="summary__headline">
       Окон {{ 'хватает: даже' if ok else 'не хватает:' }} в худший {{ scenario.unit }}{{ worst_at }}
-      95&nbsp;% клиентов ждут не&nbsp;дольше {{ worst|wait(limit) }}&nbsp;мин
+      95&nbsp;% клиентов ждут не&nbsp;дольше {{ minutes(worst, limit) }}
       при нормативе {{ limit|num }}&nbsp;мин
     </p>
     {# Пояснение: результат в пределах погрешности; кнопка подбора есть
@@ -118,7 +118,7 @@
     {% endif %}
     <div class="gauge" aria-hidden="true">
       <div class="gauge__scale">
-        <span class="gauge__value-label" style="left: {{ value_pos }}%; transform: translateX(-{{ value_pos }}%)">худший {{ scenario.unit }}: {{ worst|wait(limit) }}</span>
+        <span class="gauge__value-label" style="left: {{ value_pos }}%; transform: translateX(-{{ value_pos }}%)">худший {{ scenario.unit }}: {{ minutes(worst, limit, false) }}</span>
       </div>
       <div class="gauge__track">
         <div class="gauge__fill" style="width: {{ value_pos }}%"></div>
@@ -141,7 +141,7 @@
       </div>
       <div>
         <dt>среднее ожидание</dt>
-        <dd class="figures__value"><span class="nowrap">{{ run.mean_wait|num }} мин</span> {{ error_margin(ci.mean_wait) }}</dd>
+        <dd class="figures__value"><span class="nowrap">{{ minutes(run.mean_wait) }}</span> {{ wait_margin(run.mean_wait, ci.mean_wait) }}</dd>
         <dd>{{ sparkline(means, "Среднее ожидание по " ~ units_dat, " мин") }}</dd>
       </div>
       <div>
@@ -173,7 +173,7 @@
     {% set cost_delta = run.cost_per_day - source.cost_per_day %}
     {% set hours_delta = run.paid_hours - source.paid_hours %}
     <div class="cards cards--3" aria-label="По сравнению с исходным сценарием">
-      <div class="card"><span class="card__value nowrap">{{ source.hourly_p95|max|wait(limit) }} → {{ run.worst_hourly_p95|wait(limit) }}&nbsp;мин</span>
+      <div class="card"><span class="card__value nowrap">{{ minutes(source.hourly_p95|max, limit, false) }} → {{ minutes(run.worst_hourly_p95, limit) }}</span>
         худший {{ scenario.unit }} до и после подбора: 95&nbsp;% ждут не дольше, норматив {{ limit|num }}&nbsp;мин</div>
       <div class="card"><span class="card__value">{{ signed(cost_delta, 0) }}&nbsp;₽{% if source.cost_per_day > 0 %}
         <span class="ci">{{ signed(100 * cost_delta / source.cost_per_day, 0) }}&nbsp;%</span>{% endif %}</span>
@@ -225,7 +225,7 @@
         </p>
         <dl class="daychart__stats">
           <div><dt>худший {{ scenario.unit }}</dt>
-            <dd data-role="worst" class="{{ '' if ok else 'is-bad' }}">{{ worst|wait(limit) }}&nbsp;мин{% if worst_i is not none %} <small>{{ scenario.hour_labels[worst_i] }}</small>{% endif %}</dd></div>
+            <dd data-role="worst" class="{{ '' if ok else 'is-bad' }}">{{ minutes(worst, limit) }}{% if worst_i is not none %} <small>{{ scenario.hour_labels[worst_i] }}</small>{% endif %}</dd></div>
           <div><dt>окно-часов</dt>
             <dd data-role="hours">{{ scenario.window_hours|hours }}</dd></div>
           <div><dt>затраты в день</dt>
@@ -259,9 +259,9 @@
                       {% endif %}
                     {% endif %}
                     <i class="daychart__erl"></i>
-                    <span class="daychart__val{{ ' is-bad' if bad }}">{{ v|wait(limit) }}</span>
+                    <span class="daychart__val{{ ' is-bad' if bad }}">{{ minutes(v, limit, false) }}</span>
                   </div>
-                  <span class="sr-only daychart__ci-text">{{ error_margin(margin) }}</span>
+                  <span class="sr-only daychart__ci-text">{{ wait_margin(v, margin) }}</span>
                 </td>
               {% endfor %}
             </tr>
@@ -290,7 +290,7 @@
             </tr>
             <tr>
               <th scope="row">Среднее ожидание, мин</th>
-              {% for m in means %}<td class="daychart__mean">{{ m|num }}</td>{% endfor %}
+              {% for m in means %}<td class="daychart__mean">{{ minutes(m, none, false) }}</td>{% endfor %}
             </tr>
           </tbody>
         </table>
@@ -367,7 +367,7 @@
             <tr>
               <td class="nowrap">{{ row.label }}</td>
               <td class="num nowrap">{{ row.before }} → {% if row.after != row.before %}<strong>{{ row.after }}</strong>{% else %}{{ row.after }}{% endif %}</td>
-              <td class="num nowrap"><span class="{{ 'bad' if row.p95_before > limit else '' }}">{{ row.p95_before|wait(limit) }}</span> → <span class="{{ 'bad' if row.p95_after > limit else 'good' }}">{{ row.p95_after|wait(limit) }}</span></td>
+              <td class="num nowrap"><span class="{{ 'bad' if row.p95_before > limit else '' }}">{{ minutes(row.p95_before, limit, false) }}</span> → <span class="{{ 'bad' if row.p95_after > limit else 'good' }}">{{ minutes(row.p95_after, limit, false) }}</span></td>
               <td class="muted">{{ row.reason }}</td>
             </tr>
           {% endfor %}
@@ -439,7 +439,7 @@
         {% if images.histogram %}
           <figure class="chart-wrap">
             <figcaption class="chart__caption"><b>Сколько ждали</b>, % клиентов:
-              {{ ((1 - run.p_wait) * 100)|num(0) }}&nbsp;% не ждали вовсе{% if run.p95_wait > 0 %}, каждый двадцатый ждал дольше {{ run.p95_wait|num }}&nbsp;мин{% endif %}.</figcaption>
+              {{ ((1 - run.p_wait) * 100)|num(0) }}&nbsp;% не ждали вовсе{% if run.p95_wait > 0 %}, каждый двадцатый ждал дольше {{ minutes(run.p95_wait) }}{% endif %}.</figcaption>
             <img class="chart chart--narrow" src="data:image/svg+xml;base64,{{ images.histogram }}" alt="Распределение ожидания">
           </figure>
         {% endif %}
@@ -500,7 +500,7 @@
         {% endif %}
         <div class="card"><span class="card__value">{{ run.paid_hours|num }}&nbsp;ч</span>оплачено часов работы</div>
         <div class="card"><span class="card__value">{{ (run.utilization * 100)|num(0) }}&nbsp;%</span>загрузка окон</div>
-        <div class="card"><span class="card__value"><span class="nowrap">{{ run.p95_wait|num }}&nbsp;мин</span> {{ error_margin(ci.p95_wait) }}</span>95&nbsp;% ждут не дольше (за день)</div>
+        <div class="card"><span class="card__value"><span class="nowrap">{{ minutes(run.p95_wait) }}</span> {{ wait_margin(run.p95_wait, ci.p95_wait) }}</span>95&nbsp;% ждут не дольше (за день)</div>
       </div>
     </div>
   </section>

@@ -16,6 +16,7 @@ from functools import cache
 
 from matplotlib.colors import same_color
 from matplotlib.figure import Figure
+from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 from matplotlib.font_manager import FontProperties, findfont
 from matplotlib.ft2font import FT2Font
@@ -62,7 +63,6 @@ DARK_COLORS = {
     OK_COLOR: "#4a8ae0",
     MEAN_COLOR: "#5b5448",
     NEUTRAL_COLOR: "#7d7466",
-    "#5c7a3a": "#9cbf6e",   # линия сценария на сравнении: на тёмном светлее
 }
 DARK_RULES = "".join(
     f'[style*="{prop}: {light}"] {{ {prop}: {dark} !important; }}'
@@ -287,40 +287,52 @@ def series_label(name: str, number: int, width: int = 30,
     return " " + label if label.startswith("_") else label
 
 
-# Линии сценариев на графике по часам: различимы и на светлом, и на
-# тёмном фоне; к цвету добавлен свой маркер -- различие не только цветом.
-# Оранжевого нет: им нарисован норматив.
-# Синего тоже нет: он значит «норматив выполнен».
-LINE_STYLES = [(TEXT_COLOR, "o"), ("#9b5de5", "s"), ("#2a9d8f", "^"),
-               ("#c9a227", "D"), ("#5c7a3a", "v"), ("#b07aa1", "P")]
-
-
 def compare_hourly_chart(names: list, starts: list, p95: list,
                          limit: float | None = None) -> str:
     """95-й процентиль ожидания по часам для нескольких сценариев с
-    одинаковыми часами работы: видно, в какие часы один вариант лучше
-    другого. starts -- начало интервалов (минуты от полуночи)."""
-    fig = Figure(figsize=(10, 3.6))
-    ax = fig.subplots()
+    одинаковыми часами работы: у каждого сценария свой маленький график
+    на общей шкале (линии на одном графике сливались, а одинаковые
+    закрывали друг друга). Столбик -- выполнен ли норматив в этот час;
+    limit -- норматив, если он у всех один (иначе столбики нейтральные).
+    starts -- начало интервалов (минуты от полуночи)."""
+    count = len(names)
+    cols = 2 if count in (2, 4) else min(count, 3)
+    rows = -(-count // cols)
+    fig = Figure(figsize=(10, 0.9 + 2.1 * rows), layout="constrained")
+    axes = fig.subplots(rows, cols, sharex=True, sharey=True,
+                        squeeze=False).flat
     x = range(len(starts))
-    for i, (name, values) in enumerate(zip(names, p95)):
-        color, marker = LINE_STYLES[i % len(LINE_STYLES)]
-        ax.plot(x, values, color=color, marker=marker, markersize=4,
-                linewidth=1.6, label=series_label(name, i + 1, 40))
-    if limit is not None:
-        ax.axhline(limit, color=LIMIT_COLOR, linestyle="--",
-                   label=f"норматив {limit:g} мин")
-    ax.set_xticks(list(x), tick_labels(starts))
-    ax.set_ylabel("95 % ждут не дольше, мин")
-    ax.set_ylim(bottom=0)
-    ax.yaxis.set_major_formatter(
+    # В маленьком графике -- не больше шести подписей по оси
+    step = -(-len(starts) // 6)
+    labels = [f"{m // 60}:{m % 60:02d}" if i % step == 0 else ""
+              for i, m in enumerate(starts)]
+    for i, ax in enumerate(axes):
+        if i >= count:
+            ax.set_visible(False)
+            continue
+        values = p95[i]
+        colors = ([state_color(v, limit) for v in values]
+                  if limit is not None else NEUTRAL_COLOR)
+        ax.bar(list(x), values, 0.7, color=colors)
+        if limit is not None:
+            ax.axhline(limit, color=LIMIT_COLOR, linestyle="--", linewidth=1)
+        # «$» в названии -- обычный символ, а не начало формулы
+        ax.set_title(series_label(names[i], i + 1, 34), fontsize=9,
+                     loc="left", parse_math=False)
+        ax.set_xticks(list(x), labels, fontsize=8)
+        ax.tick_params(axis="y", labelsize=8)
+        ax.grid(axis="y", alpha=0.3)
+    axes[0].set_ylim(bottom=0)
+    axes[0].yaxis.set_major_formatter(
         FuncFormatter(lambda v, _: format_number(v, 0)))
-    ax.grid(axis="y", alpha=0.3)
-    ax.set_title("Ожидание по часам")
-    legend = ax.legend(fontsize=8, loc="upper center", ncols=2,
-                       bbox_to_anchor=(0.5, -0.12), frameon=False)
-    for text in legend.get_texts():
-        text.set_parse_math(False)  # «$» в названии -- не формула
+    fig.supylabel("95 % ждут не дольше, мин", fontsize=9)
+    if limit is not None:
+        fig.legend([Patch(color=OK_COLOR), Patch(color=LIMIT_COLOR),
+                    Line2D([], [], color=LIMIT_COLOR, linestyle="--")],
+                   ["норматив выполнен", "норматив нарушен",
+                    f"норматив {limit:g} мин"],
+                   loc="outside lower center", ncols=3, fontsize=8,
+                   frameon=False)
     return _to_base64(fig)
 
 
