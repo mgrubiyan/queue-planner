@@ -73,7 +73,7 @@
         {% if customers %}
           {% set top = customers|max or 1 %}
           <tr>
-            <th scope="row">Клиентов (в среднем)</th>
+            <th scope="row">Клиентов (в&nbsp;среднем)</th>
             {% for c in customers %}
               <td><i class="day__bar" style="height: {{ (6 + 40 * c / top)|round|int }}px"></i>{{ c|num }}</td>
             {% endfor %}

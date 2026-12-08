@@ -62,6 +62,7 @@ DARK_COLORS = {
     OK_COLOR: "#4a8ae0",
     MEAN_COLOR: "#5b5448",
     NEUTRAL_COLOR: "#7d7466",
+    "#5c7a3a": "#9cbf6e",   # линия сценария на сравнении: на тёмном светлее
 }
 DARK_RULES = "".join(
     f'[style*="{prop}: {light}"] {{ {prop}: {dark} !important; }}'
@@ -136,30 +137,29 @@ def hourly_chart(hourly: list, starts: list, limit: float,
     fig = Figure(figsize=(10, 3.8))
     ax = fig.subplots()
     x = range(len(hourly))
-    ax.bar([i - 0.2 for i in x], [h["mean_wait"] for h in hourly], 0.4,
-           color=MEAN_COLOR, label="среднее")
+    mean = ax.bar([i - 0.2 for i in x], [h["mean_wait"] for h in hourly],
+                  0.4, color=MEAN_COLOR)
     p95 = [h["p95_wait"] for h in hourly]
     yerr = _error_bars(errors, p95) if errors else None
+    p95_label = "95 % клиентов ждут не дольше"
+    if yerr:
+        p95_label += " (± погрешность)"
+    # Цвет столбика процентиля -- выполнен ли норматив
     ax.bar([i + 0.2 for i in x], p95, 0.4,
            color=[state_color(v, limit) for v in p95],
            yerr=yerr, capsize=3,
            error_kw={"ecolor": TEXT_COLOR, "elinewidth": 1})
-    ax.axhline(limit, color=LIMIT_COLOR, linestyle="--",
-               label=f"норматив {limit:g} мин")
+    line = ax.axhline(limit, color=LIMIT_COLOR, linestyle="--")
     ax.set_xticks(list(x), tick_labels([starts[h["hour"]] for h in hourly]))
     ax.set_ylabel("ожидание, мин")
     ax.set_title("Ожидание в очереди по " +
                  ("часу прихода" if by_hour else "интервалу прихода"))
     ax.grid(axis="y", alpha=0.3)
-    # Легенда под графиком, чтобы не закрывать высокие столбцы. Цвет
-    # столбика процентиля -- выполнен ли норматив, в легенде оба цвета.
-    p95_label = "95 % клиентов ждут не дольше"
-    if yerr:
-        p95_label += " (± погрешность)"
-    handles, labels = ax.get_legend_handles_labels()
-    handles[1:1] = [Patch(color=OK_COLOR), Patch(color=LIMIT_COLOR)]
-    labels[1:1] = [f"{p95_label}: в норме", "норматив нарушен"]
-    ax.legend(handles, labels, fontsize=8, ncol=2, loc="upper center",
+    # Легенда под графиком, чтобы не закрывать высокие столбцы
+    ax.legend([mean, Patch(color=OK_COLOR), Patch(color=LIMIT_COLOR), line],
+              ["среднее", f"{p95_label}: в норме", "95 %: норматив нарушен",
+               f"норматив {limit:g} мин"],
+              fontsize=8, ncol=2, loc="upper center",
               bbox_to_anchor=(0.5, -0.12), frameon=False)
     return _to_base64(fig)
 
@@ -292,7 +292,7 @@ def series_label(name: str, number: int, width: int = 30,
 # Оранжевого нет: им нарисован норматив.
 # Синего тоже нет: он значит «норматив выполнен».
 LINE_STYLES = [(TEXT_COLOR, "o"), ("#9b5de5", "s"), ("#2a9d8f", "^"),
-               ("#c9a227", "D"), ("#a0522d", "v"), ("#7a8699", "P")]
+               ("#c9a227", "D"), ("#5c7a3a", "v"), ("#b07aa1", "P")]
 
 
 def compare_hourly_chart(names: list, starts: list, p95: list,

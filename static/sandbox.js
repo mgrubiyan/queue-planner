@@ -269,6 +269,10 @@
     // Положение столбиков меряется один раз, при нажатии.
     let boxes = null;  // прямоугольники столбиков, пока тянут
     let cellsBox = null;
+    function measure() {
+      boxes = columns.map((c) => c.slider.getBoundingClientRect());
+      cellsBox = columns[0].slots.getBoundingClientRect();
+    }
     function drag(event) {
       const x = event.clientX;
       const k = boxes.findIndex((b) => x >= b.left - 2 && x <= b.right + 2);
@@ -288,8 +292,7 @@
         tap = { x: event.clientX, y: event.clientY, slider };
         return;
       }
-      boxes = columns.map((c) => c.slider.getBoundingClientRect());
-      cellsBox = columns[0].slots.getBoundingClientRect();
+      measure();
       chart.setPointerCapture(event.pointerId);
       slider.focus({ preventScroll: true });
       drag(event);
@@ -303,8 +306,7 @@
       tap = null;
       if (!start || event.target.closest(".daychart__slider") !== start.slider ||
           Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10) return;
-      boxes = columns.map((c) => c.slider.getBoundingClientRect());
-      cellsBox = columns[0].slots.getBoundingClientRect();
+      measure();
       drag(event);
       boxes = null;
       request();
@@ -357,12 +359,14 @@
     render();
     // Таблица шире экрана (телефон, шаг 15 мин): худший интервал --
     // посередине, а не за краем
-    if (chart.scrollWidth > chart.clientWidth) {
+    // (после отрисовки: замер не задерживает первый кадр)
+    requestAnimationFrame(() => {
+      if (chart.scrollWidth <= chart.clientWidth) return;
       const at = base.hourly_p95.indexOf(Math.max(...base.hourly_p95));
       const cell = columns[at].slider.getBoundingClientRect();
       const box = chart.getBoundingClientRect();
       chart.scrollLeft += cell.left - box.left - (box.width - cell.width) / 2;
-    }
+    });
   }
 
   document.querySelectorAll("section.daychart[data-try-url]").forEach(setup);

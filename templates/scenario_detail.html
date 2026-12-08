@@ -283,7 +283,7 @@
             {% endif %}
             {% set busiest = customers|max or 1 %}
             <tr>
-              <th scope="row">Клиентов (в среднем)</th>
+              <th scope="row">Клиентов (в&nbsp;среднем)</th>
               {% for c in customers %}
                 <td><i class="day__bar" style="height: {{ (6 + 34 * c / busiest)|round|int }}px"></i>{{ c|num }}</td>
               {% endfor %}
@@ -322,7 +322,8 @@
   <script>
     (() => {
       const section = document.getElementById("hours");
-      if (!window.IntersectionObserver ||
+      const row = section && section.querySelector(".daychart__bars-row");
+      if (!row || !window.IntersectionObserver ||
           matchMedia("(prefers-reduced-motion: reduce)").matches) return;
       section.classList.add("is-waiting");
       const observer = new IntersectionObserver(([entry]) => {
@@ -330,7 +331,7 @@
         section.classList.remove("is-waiting");
         observer.disconnect();
       }, { threshold: 0.5 });
-      observer.observe(section.querySelector(".daychart__wrap"));
+      observer.observe(row);  // ряд столбиков: он всегда ниже экрана по высоте
     })();
   </script>
 
@@ -341,7 +342,7 @@
     <p class="lead">
       Исходный сценарий —
       {% if origin %}<a href="{{ url_for('main.detail', scenario_id=origin.id) }}">«{{ source.name }}»</a>{% else %}«{{ source.name }}»{% endif %}.
-      {% if source.evaluations %}Подбор занял {{ source.elapsed|num }}&nbsp;с, проверено
+      {% if source.evaluations %}Подбор занял {{ source.elapsed|num }}&nbsp;с и проверил
       {{ source.evaluations }}&nbsp;{{ plural(source.evaluations, 'вариант', 'варианта', 'вариантов') }}
       расписания.{% endif %}
       {% set units = 'часы' if scenario.hourly else 'интервалы' %}
@@ -415,10 +416,10 @@
           </div>
         </template>
         <div class="live__controls">
-          <button class="btn btn--primary live__play" type="button" data-role="play">▶ Пуск</button>
-          <span class="live__clock" data-role="clock" aria-live="off">—</span>
           <input class="live__seek" type="range" min="0" max="1" step="1" value="0"
                  data-role="seek" aria-label="Время дня">
+          <button class="btn btn--primary live__play" type="button" data-role="play">▶ Пуск</button>
+          <span class="live__clock" data-role="clock" aria-live="off">—</span>
           <label class="live__speed">Скорость
             <select data-role="speed"></select></label>
           <button class="btn" type="button" data-role="next-day">Другой день</button>

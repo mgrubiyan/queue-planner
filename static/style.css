@@ -97,6 +97,7 @@
   --shadow: none;
   /* Резкое ease-out: движение начинается сразу, отклик ощущается быстрым */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --focus-ring: 0 0 0 3px color-mix(in srgb, var(--ok) 30%, transparent);
 }
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] { color-scheme: dark; }
@@ -213,6 +214,7 @@ h3 { color: var(--ink); }
 }
 .brand small { display: block; font-weight: 500; font-size: 12px; color: var(--muted); }
 .brand__mark { flex: none; width: 34px; height: 34px; }
+.brand__tile { fill: var(--tile); stroke: var(--line-strong); }
 @media (hover: hover) and (pointer: fine) {
   .brand:hover { color: var(--ink); }
 }
@@ -264,7 +266,7 @@ h3 { color: var(--ink); }
   min-height: 44px; padding: 0 18px; border-radius: var(--radius-sm);
   border: 1px solid var(--line-strong); background: var(--surface);
   color: var(--ink); font: inherit; font-weight: 600; line-height: 1.2;
-  text-decoration: none; cursor: pointer; -webkit-tap-highlight-color: transparent;
+  text-decoration: none; cursor: pointer;
   transition: background-color 150ms ease, border-color 150ms ease,
               color 150ms ease, transform 160ms var(--ease-out);
 }
@@ -330,7 +332,7 @@ h3 { color: var(--ink); }
 .verdict--bad { background: var(--bad-soft); border-color: var(--bad-line); }
 /* Короткое предупреждение: значок «!» слева */
 .verdict--note {
-  position: relative; padding-left: 48px; color: var(--text);
+  position: relative; padding-left: 48px;
 }
 .verdict--note::before {
   content: "!"; position: absolute; left: 16px; top: 15px;
@@ -680,10 +682,6 @@ h3 { color: var(--ink); }
   justify-content: space-between; padding: 0 10px 4px;
 }
 .live__hall-head strong { min-width: 0; overflow-wrap: anywhere; }
-.live__hall { transition: opacity 200ms var(--ease-out); }
-@starting-style {
-  .live__hall { opacity: 0; }
-}
 .live__stats {
   display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 13px;
   color: var(--muted); font-variant-numeric: tabular-nums;
@@ -713,9 +711,8 @@ h3 { color: var(--ink); }
   content: attr(data-after); position: absolute; left: 0; top: 100%;
   font-size: 11px; font-weight: 500; color: var(--muted); white-space: nowrap;
 }
-.live__seek { order: -1; flex: 1 1 100%; min-width: 0; accent-color: var(--ink); }
-.live__speed { margin-left: auto; }
-.live__speed { display: inline-flex; gap: 8px; align-items: center; color: var(--muted); font-size: 14px; }
+.live__seek { flex: 1 1 100%; min-width: 0; accent-color: var(--ink); }
+.live__speed { margin-left: auto; display: inline-flex; gap: 8px; align-items: center; color: var(--muted); font-size: 14px; }
 .live__speed select {
   min-height: 44px; padding: 0 10px; border-radius: var(--radius-sm);
   border: 1px solid var(--line-strong); background: var(--field);
@@ -847,16 +844,9 @@ h3 { color: var(--ink); }
 @media (hover: hover) and (pointer: fine) {
   .fold__btn:hover .fold__icon { color: var(--ink); }
 }
-/* Свёрнутый раздел: видна только строка с заголовком. Раскрытый
-   проявляется (fold-ready -- после первого раскрытия, чтобы при
-   загрузке страницы ничего не мигало) */
+/* Свёрнутый раздел: видна только строка с заголовком (раскрытый
+   проявляется -- fold.js) */
 .is-folded > :not(:has(.fold__btn)) { display: none; }
-.fold-ready [data-fold] > :not(:has(.fold__btn)) {
-  transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out);
-}
-@starting-style {
-  .fold-ready [data-fold] > :not(:has(.fold__btn)) { opacity: 0; transform: translateY(-6px); }
-}
 .toc a {
   display: inline-flex; align-items: center; min-height: 36px; padding: 0 14px;
   border-radius: 999px; border: 1px solid var(--line); background: var(--surface);
@@ -941,7 +931,7 @@ section[id], h2[id] { scroll-margin-top: 16px; }
 }
 .field textarea { resize: vertical; }
 .field input:focus, .field textarea:focus, .field select:focus {
-  outline: none; border-color: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 30%, transparent);
+  outline: none; border-color: var(--ok); box-shadow: var(--focus-ring);
 }
 .hint { color: var(--muted); font-size: 13px; line-height: 1.4; }
 .error {
@@ -1007,7 +997,7 @@ section[id], h2[id] { scroll-margin-top: 16px; }
   border: 1px solid var(--line-strong); border-radius: 9px; background: var(--field);
 }
 .hours__input:focus, .stepper__input:focus {
-  outline: none; border-color: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 30%, transparent);
+  outline: none; border-color: var(--ok); box-shadow: var(--focus-ring);
 }
 .hours__input[aria-invalid], .stepper__input[aria-invalid] { border-color: var(--bad-text); background: var(--field-bad); }
 /* Полоса -- поток часа относительно самого загруженного */
@@ -1020,7 +1010,7 @@ section[id], h2[id] { scroll-margin-top: 16px; }
 .stepper__btn {
   width: 36px; border: 0; background: var(--surface-2); color: var(--ink);
   font: inherit; font-size: 18px; font-weight: 600; cursor: pointer;
-  -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+  touch-action: manipulation;
   transition: background-color 150ms ease;
 }
 .stepper__btn[aria-disabled="true"] { color: var(--line-strong); cursor: not-allowed; }
@@ -1254,10 +1244,6 @@ section[id], h2[id] { scroll-margin-top: 16px; }
   .plan__bar, .plan__was { transition: none; }
   .plan__steps li[data-state="active"]::before { animation-duration: 2s; }
   .method summary::before, .fold__icon { transition: none; }
-  .fold-ready [data-fold] > :not(:has(.fold__btn)) { transition-property: opacity; }
-  @starting-style {
-    .fold-ready [data-fold] > :not(:has(.fold__btn)) { transform: none; }
-  }
 }
 
 /* ---------- Узкие экраны ---------- */
@@ -1334,8 +1320,10 @@ section[id], h2[id] { scroll-margin-top: 16px; }
   .stepper__input { width: 38px; }
   .hours__input, .stepper__input { min-height: 44px; }
   .load { min-width: 0; padding: 4px 6px; font-size: 12px; }
-  .day tbody th { width: 72px; min-width: 72px; font-size: 11px; }
-  .day td { min-width: 40px; }
+  .day tbody th { width: 96px; min-width: 96px; }
+  /* «По часам»: подписи строк уже -- на экран помещается больше часов */
+  .daychart .day tbody th { width: 72px; min-width: 72px; font-size: 11px; }
+  .daychart .day td { min-width: 40px; }
   /* Смены: шкала дня целиком в ширину телефона (8 часов -- без прокрутки) */
   .gantt { grid-template-columns: 52px repeat(var(--hours), minmax(calc(30px * var(--slot, 60) / 60), 1fr)); }
   .gantt__bar { padding: 0 8px; font-size: 11px; }

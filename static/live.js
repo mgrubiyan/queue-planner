@@ -402,12 +402,11 @@
       snap = false;
       const time = clock(day.start + t);
       const after = t > day.length ? "после закрытия" : "";
-      // Часы меняются раз в несколько кадров: DOM -- только при изменении
-      const position = String(Math.round(t));
-      if (clockLabel.textContent !== time) clockLabel.textContent = time;
-      if (clockLabel.dataset.after !== after) clockLabel.dataset.after = after;
-      if (seek.value !== position) {
-        seek.value = position;
+      seek.value = String(Math.round(t));
+      // Часы меняются раз в несколько кадров: текст -- только при изменении
+      if (clockLabel.textContent !== time || clockLabel.dataset.after !== after) {
+        clockLabel.textContent = time;
+        clockLabel.dataset.after = after;
         seek.setAttribute("aria-valuetext", after ? `${time}, ${after}` : time);
       }
     }
@@ -490,6 +489,11 @@
         day = next;
         halls = nextHalls;
         hallsBox.replaceChildren(...elements);
+        // Другой день или вариант -- залы проявляются, а не подменяются
+        for (const element of elements) {
+          element.animate({ opacity: [0, 1] },
+                          { duration: 200, easing: "cubic-bezier(0.23, 1, 0.32, 1)" });
+        }
         hallsBox.classList.toggle("live__halls--two", halls.length > 1);
         seek.max = String(day.end);
         t = 0;
@@ -532,8 +536,6 @@
       const ok = await load((day.day + 1) % day.days);
       if (ok !== null && wasPlaying) start();
     });
-    // Высота блока меняется и от переноса строки счётчиков; заново
-    // раскладывать зал нужно только при другой ширине
     // Ушёл с экрана -- пауза, вернулся -- дальше. Ручную паузу и
     // свёрнутый раздел (там пауза из frame) не трогает.
     new IntersectionObserver(([entry]) => {
@@ -546,6 +548,8 @@
         start();
       }
     }).observe(hallsBox);
+    // Высота блока меняется и от переноса строки счётчиков; заново
+    // раскладывать зал нужно только при другой ширине
     new ResizeObserver(() => {
       // 0 -- раздел свёрнут: раскладка подождёт, пока его откроют
       if (hallsBox.clientWidth && hallsBox.clientWidth !== width) resize();
