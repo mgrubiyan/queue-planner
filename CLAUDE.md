@@ -12,8 +12,8 @@ Flask app: discrete-event simulation of a service-window queue plus a schedule p
 
 ## Layout
 - Pure model, no Flask: `sim.py` (event loop), `services.py` (many days → pandas), `planner.py`, `staffing.py` (shifts), `erlang.py`.
-- Web layer: `app.py` (routes only), `scenarios.py` (DB lookups, calc queue, limits), `planning.py` (plan in-request or as SSE), `explain.py`, `live.py` (day.json for the animation), `sandbox.py` (try.json for the window sliders), `formatting.py`, `charts.py` (Matplotlib → SVG), `forms.py`, `models.py`.
-- `static/erlang.js` (Erlang C globals shared by hours.js and sandbox.js; load it before them), `static/hours.js` (form editor), `static/planner.js` (plan progress dialog), `static/live.js` («живой день» canvas animation), `static/sandbox.js` (window sliders; tells live.js about a trial schedule with a `live:trial` event); no build step.
+- Web layer: `app.py` (routes only), `scenarios.py` (DB lookups, calc queue, limits), `planning.py` (plan in-request or as SSE), `explain.py`, `live.py` (day.json for the animation), `sandbox.py` (try.json for the «По часам» window sliders), `formatting.py`, `charts.py` (Matplotlib → SVG), `forms.py`, `models.py`.
+- `static/erlang.js` (Erlang C globals shared by hours.js and sandbox.js; load it before them), `static/hours.js` (form editor), `static/planner.js` (plan progress dialog), `static/live.js` («живой день» canvas animation), `static/sandbox.js` (turns the server-rendered «По часам» table into window sliders; tells live.js about a trial schedule with a `live:trial` event); no build step.
 
 ## Conventions and constraints
 - UI text, comments and docstrings are Russian; commits and PRs are English.
@@ -23,6 +23,7 @@ Flask app: discrete-event simulation of a service-window queue plus a schedule p
 - Every calculation creates a new `Run`; runs are never edited.
 - `try.json` never saves anything and waits at most `sandbox.TRY_WAIT` (1 s) for `CALC_SLOT`, else JSON 503: with 4 threads, requests blocked on the slot would freeze the site. Unchanged windows use the stored `Run` (the page embeds it, the client never asks); other schedules go through `run_scenario` and a small in-process cache. A big scenario is tried on `planning_days`, and `base_cost` is the current windows on those same days.
 - `sim.Result.customers` holds `(arrival, wait, service)` in service-start order (FIFO). `services.day_trace` replays day d by skipping 2·d draws: `simulate` takes exactly two numbers from the outer RNG; `test_live.py` pins this. Keep `sim.py` edits line-neutral before the defence: the report and defence notes cite many of its line numbers.
+- Scenario page «По часам»: the template renders the whole table (bars, CI, window cells) so it works without JS; `sandbox.js` only enhances it. Bar scale (3 × limit) lives in both the template (`top`) and `sandbox.js` (`SCALE`). A trial schedule has only p95 (`try.json`): hide CI and mean for it, never show the stored run's values. Don't reuse the `hours__*` class prefix: it belongs to the form editor.
 - Charts are SVG in `<img>`, so page CSS can't recolour them: dark theme comes from `DARK_COLORS` in `charts.py` (a `<style>` injected into the SVG). Any new chart colour must work on both backgrounds or get a `DARK_COLORS` entry.
 - No per-browser scenario ownership before the defence (decided with the user).
 - PRs go against `main`, not stacked; no draft PRs.

@@ -188,7 +188,7 @@ def parse_windows(text: str | None, scenario: Scenario) -> list | None:
 def copy_data(source: Scenario, windows: str | None = None) -> dict:
     """Параметры сценария для формы новой копии: название с пометкой
     «(копия)», не длиннее, чем допускает форма. windows -- окна с ползунков
-    «Попробуйте сами» ('3,4,4'); неверные пропускаются."""
+    таблицы «По часам» ('3,4,4'); неверные пропускаются."""
     data = form_data(source)
     trial = parse_windows(windows, source)
     if trial:

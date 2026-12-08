@@ -1,9 +1,13 @@
 {% extends "base.html" %}
-{% from "_macros.html" import error_margin, day_table, plural, signed %}
+{% from "_macros.html" import error_margin, plural, signed %}
 {% block title %}{{ scenario.name }}{% endblock %}
+{# Страница результатов шире остальных: итог, графики и таблицы стоят
+   в два столбца #}
+{% block content_class %}content--wide{% endblock %}
 
 {% block content %}
 {% set plan = scenario.plan_source %}
+{% set units_dat = 'часам' if scenario.hourly else 'интервалам' %}
 <div class="page-head">
   <div>
     <a class="back" href="{{ url_for('main.scenario_list') }}">← Сценарии</a>
@@ -60,11 +64,22 @@
   {% set p95s = details.hourly|map(attribute='p95_wait')|list %}
   {% set worst_i = run.worst_hour %}
   {% set ok = run.meets_limit() %}
+
+  <nav class="toc" aria-label="Разделы страницы">
+    <a href="#hours">По {{ units_dat }}</a>
+    {% if changes %}<a href="#changes">Что изменил подбор</a>{% endif %}
+    <a href="#why">Почему так</a>
+    <a href="#staff">Сотрудники и затраты</a>
+    <a href="#about">Параметры и метод</a>
+  </nav>
+
+  {# ---------- Итог: вердикт и главные показатели дня ---------- #}
   {# Шкала: худший час и норматив в одном масштабе, с запасом справа #}
   {% set scale = ([worst, limit]|max * 1.25) or 1 %}
   {% set value_pos = (100 * worst / scale)|round(1) %}
   {% set limit_pos = (100 * limit / scale)|round(1) %}
-  <section class="verdict verdict--main verdict--{{ 'ok' if ok else 'bad' }}" aria-label="Итог по нормативу">
+  <div class="split">
+  <section class="split__main verdict verdict--main verdict--{{ 'ok' if ok else 'bad' }}" aria-label="Итог по нормативу">
     <div>
       <p class="verdict__status">
         {% if ok %}
@@ -124,6 +139,15 @@
       </div>
     </div>
   </section>
+  {# Остальные показатели дня -- в «Сотрудники и затраты» #}
+  <div class="split__side cards cards--2" aria-label="Главные показатели дня">
+    <div class="card"><span class="card__value">{{ run.customers_per_day|num(0) }}</span>клиентов в день</div>
+    <div class="card"><span class="card__value"><span class="nowrap">{{ run.mean_wait|num }} мин</span> {{ error_margin(ci.mean_wait) }}</span>среднее ожидание</div>
+    <div class="card"><span class="card__value"><span class="nowrap">{{ (run.p_wait * 100)|num(0) }}&nbsp;%</span> {{ error_margin(ci.p_wait, 100, 0) }}</span>клиентов стояли в очереди</div>
+    <div class="card"><span class="card__value">{{ run.cost_per_day|num(0) }}&nbsp;₽</span>затраты на персонал в день</div>
+  </div>
+  </div>
+
   {% if run.unserved_per_day > 0 %}
     <div class="verdict verdict--bad verdict--note">
       В среднем {{ run.unserved_per_day|num }} клиента в день остаются необслуженными.
@@ -149,115 +173,144 @@
         оплачено часов работы: {{ source.paid_hours|num }} → {{ run.paid_hours|num }}</div>
     </div>
   {% endif %}
-  <div class="cards">
-    <div class="card"><span class="card__value">{{ run.customers_per_day|num(0) }}</span>клиентов в день</div>
-    <div class="card"><span class="card__value"><span class="nowrap">{{ run.mean_wait|num }} мин</span> {{ error_margin(ci.mean_wait) }}</span>среднее ожидание</div>
-    <div class="card"><span class="card__value"><span class="nowrap">{{ run.p95_wait|num }} мин</span> {{ error_margin(ci.p95_wait) }}</span>95&nbsp;% ждут не дольше (за день)</div>
-    <div class="card"><span class="card__value"><span class="nowrap">{{ (run.p_wait * 100)|num(0) }}&nbsp;%</span> {{ error_margin(ci.p_wait, 100, 0) }}</span>клиентов стояли в очереди</div>
-    {% if scenario.shift_slots > 1 %}
-      <div class="card"><span class="card__value">{{ scenario.staff_count }}</span>сотрудников выходят на смены</div>
-    {% else %}
-      <div class="card"><span class="card__value">{{ scenario.windows|max }}</span>сотрудников одновременно (макс.)</div>
-    {% endif %}
-    <div class="card"><span class="card__value">{{ run.paid_hours|num }} ч</span>оплачено часов работы</div>
-    <div class="card"><span class="card__value">{{ run.cost_per_day|num(0) }}&nbsp;₽</span>затраты на персонал в день</div>
-    <div class="card"><span class="card__value">{{ (run.utilization * 100)|num(0) }}&nbsp;%</span>загрузка окон</div>
-  </div>
 
-  {# Анимация одного дня (static/live.js). Без JavaScript блок скрыт:
-     показывать в нём нечего. #}
-  <section class="live" data-day-url="{{ url_for('main.live_day', scenario_id=scenario.id) }}"
-           aria-labelledby="live-title" hidden>
-    <h2 id="live-title">Живой день</h2>
-    <p class="lead">
-      {# Второй вариант показывает live.js, когда в зал «Ваш вариант» пришло
-         расписание с ползунков «Попробуйте сами» #}
-      <span data-role="lead-default">
-      {% if changes %}
-        Один и тот же день при исходном и подобранном расписании: те же клиенты
-        приходят в те же моменты и обслуживаются столько же времени (метод общих
-        случайных чисел). Разница между залами вызвана только расписанием.
-      {% else %}
-        Один из смоделированных дней по минутам.
-      {% endif %}
-      </span>
-      <span data-role="lead-trial" hidden>
-        Текущее расписание и ваш вариант с ползунков на одних и тех же клиентах
-        (метод общих случайных чисел): разница между залами вызвана только расписанием.
-      </span>
-      Точки — клиенты; оранжевые ждут дольше норматива ({{ limit|num }}&nbsp;мин).
-      Пунктирное окно закрылось по расписанию и дослуживает своего клиента.
-    </p>
-    <div class="live__halls" data-role="halls"></div>
-    <template data-role="hall-template">
-      <div class="live__hall">
-        <div class="live__hall-head">
-          <strong data-role="title"></strong>
-          <span class="live__stats" data-role="stats"></span>
-        </div>
-        <canvas class="live__canvas" aria-hidden="true"></canvas>
-      </div>
-    </template>
-    <div class="live__controls">
-      <button class="btn btn--primary live__play" type="button" data-role="play">▶ Пуск</button>
-      <span class="live__clock" data-role="clock" aria-live="off">—</span>
-      <input class="live__seek" type="range" min="0" max="1" step="1" value="0"
-             data-role="seek" aria-label="Время дня">
-      <label class="live__speed">Скорость
-        <select data-role="speed"></select></label>
-      <button class="btn" type="button" data-role="next-day">Другой день</button>
-    </div>
-    <p class="day-note" data-role="note"></p>
-  </section>
-
-  {# Ползунки окон (static/sandbox.js): оценка по Эрлангу -- сразу,
-     имитация на той же выборке -- когда отпустили. Без JavaScript скрыт. #}
-  <section class="sandbox" aria-labelledby="sandbox-title" hidden
+  {# ---------- По часам: таблица-график, она же ползунки окон ----------
+     Сервер рисует таблицу целиком: столбик -- 95 % ждут не дольше
+     (с погрешностью), клетки -- окна. static/sandbox.js делает клетки
+     ползунками: пока тянут -- контур по формуле Эрланга C, когда
+     отпустили -- имитация на тех же клиентах (/scenarios/<id>/try.json).
+     Шкала столбиков -- до трёх нормативов (SCALE в sandbox.js). #}
+  {% set top = limit * 3 %}
+  {% set room = scenario.max_windows %}
+  {% set cell = [5, [14, (150 // room) - 3]|min]|max %}
+  {% set cis = ci.hourly_p95 if ci else none %}
+  {% set customers = details.hourly|map(attribute='customers')|list %}
+  {% set on_shift = scenario.staff_on_shift %}
+  <section class="panel daychart" id="hours" aria-labelledby="hours-title"
            data-try-url="{{ url_for('main.try_schedule', scenario_id=scenario.id) }}"
            data-copy-url="{{ url_for('main.create', copy=scenario.id) }}"
            data-arrivals='{{ scenario.arrivals|tojson }}'
            data-windows='{{ scenario.windows|tojson }}'
            data-labels='{{ scenario.hour_labels|tojson }}'
-           data-ticks='{{ scenario.ticks|tojson }}'
            data-slot="{{ scenario.slot }}"
            data-service="{{ scenario.mean_service }}"
-           data-room="{{ scenario.max_windows }}"
+           data-room="{{ room }}"
            data-limit="{{ limit }}"
            data-days="{{ scenario.days }}"
            data-cost="{{ run.cost_per_day }}"
-           data-p95='{{ run.details["hourly"]|map(attribute="p95_wait")|list|tojson }}'>
-    <h2 id="sandbox-title">Попробуйте сами</h2>
-    <p class="lead">
-      Тяните столбики клеток — это окна в каждом {{ 'часе' if scenario.hourly else 'интервале' }}.
-      Пока тянете, контур показывает оценку по формуле Эрланга&nbsp;C: она мгновенная,
-      но не знает, что очередь переходит из {{ 'часа в час' if scenario.hourly else 'интервала в интервал' }}.
-      Отпустите — сервер прогонит имитацию на тех же клиентах, что и вся страница
-      (заливка).
-    </p>
-    <div class="panel">
-      <div class="cards cards--3 sandbox__summary" data-role="summary"></div>
-      <div class="sandbox__chart" data-role="chart"></div>
-      <p class="sandbox__legend" aria-hidden="true">
-        <span><i class="sandbox__key sandbox__key--sim"></i>имитация: 95&nbsp;% ждут не дольше</span>
-        <span><i class="sandbox__key sandbox__key--erl"></i>по формуле Эрланга</span>
-        <span><i class="sandbox__key sandbox__key--limit"></i>норматив {{ limit|num }}&nbsp;мин</span>
-        <span>цифры под клетками — окна</span>
-      </p>
-      <p class="sandbox__status" data-role="status" aria-live="polite"></p>
-      <div class="actions sandbox__actions">
-        <button class="btn" type="button" data-role="reset">Как сейчас</button>
-        <button class="btn" type="button" data-role="erlang"
-                title="В каждом интервале — наименьшее число окон, при котором норматив выполнен по формуле">Окна по Эрлангу</button>
-        <button class="btn btn--primary" type="button" data-role="live">Показать в живом дне</button>
-        <a class="btn" data-role="save" href="{{ url_for('main.create', copy=scenario.id) }}"
-           title="Откроется форма нового сценария с этими окнами">Сохранить как новый сценарий</a>
+           data-p95='{{ p95s|tojson }}'>
+    <div class="daychart__head">
+      <div class="daychart__intro">
+        <div class="daychart__title">
+          <h2 id="hours-title">По {{ units_dat }}</h2>
+          <span class="daychart__mode" data-role="mode" data-js hidden>текущее расписание</span>
+        </div>
+        <p class="daychart__lead">
+          Столбик — сколько ждут 95&nbsp;% клиентов{% if cis %}, черта на нём —
+          погрешность{% endif %}; пунктир — норматив {{ limit|num }}&nbsp;мин.
+          Клетки — места в зале, закрашены открытые окна.
+          <span data-js hidden>Тяните клетки: пока тянете, контур показывает
+          оценку по формуле Эрланга&nbsp;C — мгновенную, но не знающую, что
+          очередь переходит из {{ 'часа в час' if scenario.hourly else 'интервала в интервал' }}.
+          Отпустите — сервер прогонит имитацию на тех же клиентах, что и вся страница.</span>
+        </p>
       </div>
+      <dl class="daychart__stats">
+        <div><dt>худший {{ scenario.unit }}</dt>
+          <dd data-role="worst" class="{{ '' if ok else 'is-bad' }}">{{ worst|wait(limit) }}&nbsp;мин{% if worst_i is not none %} <small>{{ scenario.hour_labels[worst_i] }}</small>{% endif %}</dd></div>
+        <div><dt>окно-часов</dt>
+          <dd data-role="hours">{{ scenario.window_hours|hours }}</dd></div>
+        <div><dt>затраты в день</dt>
+          <dd data-role="cost">{{ run.cost_per_day|num(0) }}&nbsp;₽</dd></div>
+      </dl>
+    </div>
+
+    <div class="day-wrap daychart__wrap" data-role="chart"
+         style="--cell: {{ cell }}px; --limit-at: {{ (100 * limit / top)|round(2) }}%">
+      <table class="day daychart__table">
+        <thead>
+          <tr>
+            <th scope="col"><span class="sr-only">Показатель</span></th>
+            {% for label in scenario.clocks %}<th scope="col">{{ label }}</th>{% endfor %}
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="daychart__bars-row">
+            <th scope="row">95&nbsp;% ждут ≤, мин</th>
+            {% for v in p95s %}
+              {% set bad = v > limit %}
+              <td>
+                <div class="daychart__bars" style="--k: {{ loop.index0 }}">
+                  <i class="daychart__sim{{ ' is-bad' if bad }}" style="height: {{ (100 * [v, top]|min / top)|round(1) }}%"></i>
+                  {% set margin = cis[loop.index0] if cis else none %}
+                  {% if margin %}
+                    {% set lo = [v - margin, 0]|max %}
+                    {% set hi = [v + margin, top]|min %}
+                    {% if hi > lo %}
+                      <i class="daychart__ci" style="bottom: {{ (100 * lo / top)|round(1) }}%; height: {{ (100 * (hi - lo) / top)|round(1) }}%"></i>
+                    {% endif %}
+                  {% endif %}
+                  <i class="daychart__erl"></i>
+                  <span class="daychart__val{{ ' is-bad' if bad }}">{{ v|wait(limit) }}</span>
+                </div>
+                {% if cis %}<span class="sr-only">{{ error_margin(cis[loop.index0]) }}</span>{% endif %}
+              </td>
+            {% endfor %}
+          </tr>
+          <tr>
+            <th scope="row">Окон (из&nbsp;{{ room }} в&nbsp;зале)</th>
+            {% for w in scenario.windows %}
+              <td>
+                <span class="daychart__slider"><span class="slots" aria-hidden="true">{% for k in range(room) %}<i class="slot{{ ' slot--on' if k < w }}"></i>{% endfor %}</span></span>
+                <span class="daychart__count">{{ w }}</span>
+              </td>
+            {% endfor %}
+          </tr>
+          {# Строка «На смене» нужна, только если где-то сотрудников больше, чем окон #}
+          {% if on_shift != scenario.windows %}
+            <tr>
+              <th scope="row">На смене</th>
+              {% for n in on_shift %}<td>{{ n }}</td>{% endfor %}
+            </tr>
+          {% endif %}
+          {% set busiest = customers|max or 1 %}
+          <tr>
+            <th scope="row">Клиентов (в среднем)</th>
+            {% for c in customers %}
+              <td><i class="day__bar" style="height: {{ (6 + 34 * c / busiest)|round|int }}px"></i>{{ c|num }}</td>
+            {% endfor %}
+          </tr>
+          <tr>
+            <th scope="row">Среднее ожидание, мин</th>
+            {% for h in details.hourly %}<td class="daychart__mean">{{ h.mean_wait|num }}</td>{% endfor %}
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="daychart__foot">
+      <p class="sandbox__legend" aria-hidden="true">
+        <span><i class="sandbox__key sandbox__key--sim"></i>имитация, {{ scenario.days }}&nbsp;дней</span>
+        <span><i class="sandbox__key sandbox__key--bad"></i>норматив нарушен</span>
+        <span data-js hidden><i class="sandbox__key sandbox__key--erl"></i>по формуле Эрланга</span>
+        <span><i class="sandbox__key sandbox__key--limit"></i>норматив {{ limit|num }}&nbsp;мин</span>
+      </p>
+      <a href="{{ url_for('main.export', scenario_id=scenario.id) }}" download>Скачать таблицу (CSV для Excel)</a>
+    </div>
+    <p class="sandbox__status" data-role="status" aria-live="polite" data-js hidden></p>
+    <div class="actions sandbox__actions" data-js hidden>
+      <button class="btn" type="button" data-role="reset">Как сейчас</button>
+      <button class="btn" type="button" data-role="erlang"
+              title="В каждом интервале — наименьшее число окон, при котором норматив выполнен по формуле">Окна по Эрлангу</button>
+      <button class="btn btn--primary" type="button" data-role="live">Показать в живом дне</button>
+      <a class="btn" data-role="save" href="{{ url_for('main.create', copy=scenario.id) }}"
+         title="Откроется форма нового сценария с этими окнами">Сохранить как новый сценарий</a>
     </div>
   </section>
 
   {% if changes %}
     {% set source = plan %}
-    <h2>Что изменил подбор</h2>
+    <h2 id="changes">Что изменил подбор</h2>
     <p class="lead">
       Исходный сценарий —
       {% if origin %}<a href="{{ url_for('main.detail', scenario_id=origin.id) }}">«{{ source.name }}»</a>{% else %}«{{ source.name }}»{% endif %}.
@@ -294,69 +347,158 @@
     </div>
   {% endif %}
 
-  <h2>По {{ 'часам' if scenario.hourly else 'интервалам' }}</h2>
-  {# Строка «На смене» нужна, только если где-то сотрудников больше, чем окон #}
-  {% set on_shift = scenario.staff_on_shift %}
-  {{ day_table(scenario.clocks, scenario.windows,
-               scenario.max_windows, p95s, limit,
-               customers=details.hourly|map(attribute='customers')|list,
-               staff=on_shift if on_shift != scenario.windows else none,
-               mean=details.hourly|map(attribute='mean_wait')|list,
-               cis=ci.hourly_p95 if ci else none) }}
-  <p class="day-note">Клетки — места в зале, закрашены открытые окна. Синим —
-    {{ 'часы' if scenario.hourly else 'интервалы' }}, где 95&nbsp;% клиентов ждут не дольше норматива, оранжевым — дольше.
-    <a href="{{ url_for('main.export', scenario_id=scenario.id) }}" download>Скачать таблицу (CSV для Excel)</a></p>
-
-  <h2>Сотрудники</h2>
-  <section class="panel staff" aria-label="Сотрудники">
-    {% if scenario.shift_slots > 1 %}
-      {% set length = scenario.shift_slots %}
-      {# Смены на шкале дня (столбец -- интервал); то же самое текстом --
-         в списке ниже #}
-      <div class="gantt-wrap" aria-hidden="true">
-        <div class="gantt" style="--hours: {{ scenario.hours }}; --slot: {{ scenario.slot }}">
-          <span></span>
-          {% for tick in scenario.ticks %}
-            <span class="gantt__tick">{{ tick }}</span>
-          {% endfor %}
-          {% for start, count, period in scenario.shift_bars %}
-            <span class="gantt__label">{{ count }}&nbsp;чел.</span>
-            <span class="gantt__bar" style="grid-column: {{ start + 2 }} / span {{ length }}">{{ period }}</span>
-          {% endfor %}
+  {# ---------- Почему так: один день по минутам и все дни разом ---------- #}
+  <section class="why" id="why" aria-labelledby="why-title">
+    <h2 id="why-title">Почему так</h2>
+    <div class="split">
+      {# Анимация одного дня (static/live.js). Без JavaScript блок скрыт:
+         показывать в нём нечего. #}
+      <section class="split__main live" data-day-url="{{ url_for('main.live_day', scenario_id=scenario.id) }}"
+               aria-labelledby="live-title" hidden>
+        <h3 id="live-title">Живой день</h3>
+        <p class="lead">
+          {# Второй вариант показывает live.js, когда в зал «Ваш вариант» пришло
+             расписание с ползунков «По часам» #}
+          <span data-role="lead-default">
+          {% if changes %}
+            Один и тот же день при исходном и подобранном расписании: те же клиенты
+            приходят в те же моменты и обслуживаются столько же времени (метод общих
+            случайных чисел). Разница между залами вызвана только расписанием.
+          {% else %}
+            Один из смоделированных дней по минутам.
+          {% endif %}
+          </span>
+          <span data-role="lead-trial" hidden>
+            Текущее расписание и ваш вариант с ползунков на одних и тех же клиентах
+            (метод общих случайных чисел): разница между залами вызвана только расписанием.
+          </span>
+          Точки — клиенты; оранжевые ждут дольше норматива ({{ limit|num }}&nbsp;мин).
+          Пунктирное окно закрылось по расписанию и дослуживает своего клиента.
+        </p>
+        <div class="live__halls" data-role="halls"></div>
+        <template data-role="hall-template">
+          <div class="live__hall">
+            <div class="live__hall-head">
+              <strong data-role="title"></strong>
+              <span class="live__stats" data-role="stats"></span>
+            </div>
+            <canvas class="live__canvas" aria-hidden="true"></canvas>
+          </div>
+        </template>
+        <div class="live__controls">
+          <button class="btn btn--primary live__play" type="button" data-role="play">▶ Пуск</button>
+          <span class="live__clock" data-role="clock" aria-live="off">—</span>
+          <input class="live__seek" type="range" min="0" max="1" step="1" value="0"
+                 data-role="seek" aria-label="Время дня">
+          <label class="live__speed">Скорость
+            <select data-role="speed"></select></label>
+          <button class="btn" type="button" data-role="next-day">Другой день</button>
         </div>
+        <p class="day-note" data-role="note"></p>
+      </section>
+      <div class="split__side why__charts">
+        <div class="chart-wrap"><img class="chart" src="data:image/svg+xml;base64,{{ images.queue }}" alt="Длина очереди в течение дня"></div>
+        {% if images.histogram %}
+          <div class="chart-wrap"><img class="chart" src="data:image/svg+xml;base64,{{ images.histogram }}" alt="Распределение ожидания"></div>
+        {% endif %}
       </div>
-    {% endif %}
-    <dl class="params">
-      {% if scenario.shift_slots > 1 %}
-        <dt>Смены по {{ scenario.shift_length|hours }}&nbsp;ч</dt>
-        <dd>{% for count, period in scenario.shifts %}<span class="nowrap">{{ count }}&nbsp;чел. {{ period }}</span>{% if not loop.last %}; {% endif %}{% endfor %}</dd>
-      {% else %}
-        <dt>Почасовой график</dt>
-        <dd>оплачивается каждый час работы окна</dd>
-      {% endif %}
-      <dt>Оплачено по расписанию</dt>
-      <dd>
-        {{ scenario.paid_hours|hours }}&nbsp;ч
-        {% if scenario.paid_hours > scenario.window_hours %}— окна открыты
-          {{ scenario.window_hours|hours }}&nbsp;ч, ещё {{ (scenario.paid_hours - scenario.window_hours)|hours }}&nbsp;ч
-          сотрудники на смене без окна{% endif %}
-      </dd>
-      <dt>Сверхурочно</dt>
-      <dd>
-        {% if run.overtime_hours >= 0.05 %}{{ run.overtime_hours|num }}&nbsp;ч: после закрытия
-          окна последнего {{ 'часа' if scenario.hourly else 'интервала' }} дослуживают очередь (в среднем {{ run.overtime|duration }})
-        {% else %}нет: к закрытию очередь успевает разойтись{% endif %}
-      </dd>
-    </dl>
+    </div>
   </section>
 
-  <h2>Графики</h2>
-  <div class="chart-wrap"><img class="chart" src="data:image/svg+xml;base64,{{ images.hourly }}" alt="Ожидание по часам"></div>
-  <div class="chart-wrap"><img class="chart" src="data:image/svg+xml;base64,{{ images.queue }}" alt="Длина очереди в течение дня"></div>
-  {% if images.histogram %}
-    <div class="chart-wrap"><img class="chart" src="data:image/svg+xml;base64,{{ images.histogram }}" alt="Распределение ожидания"></div>
-  {% endif %}
+  {# ---------- Сотрудники и затраты ---------- #}
+  <section id="staff" aria-labelledby="staff-title">
+    <h2 id="staff-title">Сотрудники и затраты</h2>
+    <div class="split">
+      <div class="split__main panel staff">
+        {% if scenario.shift_slots > 1 %}
+          {% set length = scenario.shift_slots %}
+          {# Смены на шкале дня (столбец -- интервал); то же самое текстом --
+             в списке ниже #}
+          <div class="gantt-wrap" aria-hidden="true">
+            <div class="gantt" style="--hours: {{ scenario.hours }}; --slot: {{ scenario.slot }}">
+              <span></span>
+              {% for tick in scenario.ticks %}
+                <span class="gantt__tick">{{ tick }}</span>
+              {% endfor %}
+              {% for start, count, period in scenario.shift_bars %}
+                <span class="gantt__label">{{ count }}&nbsp;чел.</span>
+                <span class="gantt__bar" style="grid-column: {{ start + 2 }} / span {{ length }}">{{ period }}</span>
+              {% endfor %}
+            </div>
+          </div>
+        {% endif %}
+        <dl class="params">
+          {% if scenario.shift_slots > 1 %}
+            <dt>Смены по {{ scenario.shift_length|hours }}&nbsp;ч</dt>
+            <dd>{% for count, period in scenario.shifts %}<span class="nowrap">{{ count }}&nbsp;чел. {{ period }}</span>{% if not loop.last %}; {% endif %}{% endfor %}</dd>
+          {% else %}
+            <dt>Почасовой график</dt>
+            <dd>оплачивается каждый час работы окна</dd>
+          {% endif %}
+          <dt>Оплачено по расписанию</dt>
+          <dd>
+            {{ scenario.paid_hours|hours }}&nbsp;ч
+            {% if scenario.paid_hours > scenario.window_hours %}— окна открыты
+              {{ scenario.window_hours|hours }}&nbsp;ч, ещё {{ (scenario.paid_hours - scenario.window_hours)|hours }}&nbsp;ч
+              сотрудники на смене без окна{% endif %}
+          </dd>
+          <dt>Сверхурочно</dt>
+          <dd>
+            {% if run.overtime_hours >= 0.05 %}{{ run.overtime_hours|num }}&nbsp;ч: после закрытия
+              окна последнего {{ 'часа' if scenario.hourly else 'интервала' }} дослуживают очередь (в среднем {{ run.overtime|duration }})
+            {% else %}нет: к закрытию очередь успевает разойтись{% endif %}
+          </dd>
+        </dl>
+      </div>
+      <div class="split__side cards cards--2" aria-label="Сотрудники и загрузка">
+        {% if scenario.shift_slots > 1 %}
+          <div class="card"><span class="card__value">{{ scenario.staff_count }}</span>сотрудников выходят на смены</div>
+        {% else %}
+          <div class="card"><span class="card__value">{{ scenario.windows|max }}</span>сотрудников одновременно (макс.)</div>
+        {% endif %}
+        <div class="card"><span class="card__value">{{ run.paid_hours|num }} ч</span>оплачено часов работы</div>
+        <div class="card"><span class="card__value">{{ (run.utilization * 100)|num(0) }}&nbsp;%</span>загрузка окон</div>
+        <div class="card"><span class="card__value"><span class="nowrap">{{ run.p95_wait|num }} мин</span> {{ error_margin(ci.p95_wait) }}</span>95&nbsp;% ждут не дольше (за день)</div>
+      </div>
+    </div>
+  </section>
+{% endif %}
 
+{# ---------- Параметры и метод ---------- #}
+<div class="about" id="about">
+<section aria-labelledby="params-title">
+<h2 id="params-title">Параметры</h2>
+<dl class="params">
+  <dt>Часы работы</dt><dd>{{ scenario.time_range }}</dd>
+  {% if scenario.hourly %}
+    <dt>Поток по часам, чел/ч</dt><dd>{{ scenario.arrivals|join(', ') }}</dd>
+    <dt>Окна по часам</dt>
+  {% else %}
+    <dt>Шаг таблицы</dt><dd>{{ scenario.slot }} мин</dd>
+    <dt>Поток по интервалам, клиентов за {{ scenario.slot }} мин</dt><dd>{{ scenario.arrivals|join(', ') }}</dd>
+    <dt>Окна по интервалам</dt>
+  {% endif %}
+  <dd>{{ scenario.windows|join(', ') }} (всего {{ scenario.window_hours|hours }} {{ plural(scenario.window_hours, "окно-час", "окно-часа", "окно-часов") }})</dd>
+  <dt>Окон в помещении</dt><dd>{{ scenario.max_windows }}</dd>
+  <dt>Длина смены</dt>
+  <dd>
+    {%- if scenario.shift_hours == 1 %}1&nbsp;ч (почасовой график)
+    {%- elif scenario.shift_length < scenario.shift_hours %}задано {{ scenario.shift_hours }}&nbsp;ч, но рабочий день
+      короче — смена длится весь день, {{ scenario.shift_length|hours }}&nbsp;ч{% if scenario.shift_length == 1 %} (почасовой график){% endif %}
+    {%- else %}{{ scenario.shift_hours }}&nbsp;ч{% endif -%}
+  </dd>
+  <dt>Среднее обслуживание</dt><dd>{{ scenario.mean_service|num }} мин</dd>
+  <dt>Разброс обслуживания</dt>
+  <dd>{% if scenario.exponential_service %}большой: экспоненциальное распределение
+    {%- elif scenario.service_cv > 0 %}умеренный: гамма-распределение, коэффициент вариации {{ scenario.service_cv|num }}
+    {%- else %}нет: каждый клиент обслуживается ровно {{ scenario.mean_service|num }} мин{% endif %}</dd>
+  <dt>Норматив</dt><dd>95&nbsp;% клиентов ждут не дольше {{ scenario.wait_limit|num }} мин в каждый {{ scenario.unit }}</dd>
+  <dt>Оплата часа сотрудника</dt><dd>{{ scenario.window_cost|num(0) }}&nbsp;₽</dd>
+  <dt>Создан</dt><dd>{{ scenario.created_at.strftime('%d.%m.%Y %H:%M') }}</dd>
+</dl>
+</section>
+
+{% if run %}
   <details class="method">
     <summary>Как получены эти цифры</summary>
     <p><strong>Модель.</strong> Клиенты приходят случайно и независимо друг
@@ -394,40 +536,14 @@
       для экспоненциального обслуживания. Модель с меньшим разбросом
       проверена формулой Поллачека — Хинчина для одного окна (система
       M/G/1), она точна при любом распределении.{% endif %}</p>
+    {# Тот же итог по часам, что и в таблице выше, но картинкой: среднее
+       и 95 % с погрешностью -- для печати и отчёта #}
+    <div class="chart-wrap"><img class="chart" src="data:image/svg+xml;base64,{{ images.hourly }}" alt="Ожидание по {{ units_dat }}: среднее и 95 % клиентов с погрешностью"></div>
   </details>
 {% else %}
   <p class="muted">Результатов пока нет: откройте «Изменить» и сохраните сценарий.</p>
 {% endif %}
-
-<h2>Параметры</h2>
-<dl class="params">
-  <dt>Часы работы</dt><dd>{{ scenario.time_range }}</dd>
-  {% if scenario.hourly %}
-    <dt>Поток по часам, чел/ч</dt><dd>{{ scenario.arrivals|join(', ') }}</dd>
-    <dt>Окна по часам</dt>
-  {% else %}
-    <dt>Шаг таблицы</dt><dd>{{ scenario.slot }} мин</dd>
-    <dt>Поток по интервалам, клиентов за {{ scenario.slot }} мин</dt><dd>{{ scenario.arrivals|join(', ') }}</dd>
-    <dt>Окна по интервалам</dt>
-  {% endif %}
-  <dd>{{ scenario.windows|join(', ') }} (всего {{ scenario.window_hours|hours }} {{ plural(scenario.window_hours, "окно-час", "окно-часа", "окно-часов") }})</dd>
-  <dt>Окон в помещении</dt><dd>{{ scenario.max_windows }}</dd>
-  <dt>Длина смены</dt>
-  <dd>
-    {%- if scenario.shift_hours == 1 %}1&nbsp;ч (почасовой график)
-    {%- elif scenario.shift_length < scenario.shift_hours %}задано {{ scenario.shift_hours }}&nbsp;ч, но рабочий день
-      короче — смена длится весь день, {{ scenario.shift_length|hours }}&nbsp;ч{% if scenario.shift_length == 1 %} (почасовой график){% endif %}
-    {%- else %}{{ scenario.shift_hours }}&nbsp;ч{% endif -%}
-  </dd>
-  <dt>Среднее обслуживание</dt><dd>{{ scenario.mean_service|num }} мин</dd>
-  <dt>Разброс обслуживания</dt>
-  <dd>{% if scenario.exponential_service %}большой: экспоненциальное распределение
-    {%- elif scenario.service_cv > 0 %}умеренный: гамма-распределение, коэффициент вариации {{ scenario.service_cv|num }}
-    {%- else %}нет: каждый клиент обслуживается ровно {{ scenario.mean_service|num }} мин{% endif %}</dd>
-  <dt>Норматив</dt><dd>95&nbsp;% клиентов ждут не дольше {{ scenario.wait_limit|num }} мин в каждый {{ scenario.unit }}</dd>
-  <dt>Оплата часа сотрудника</dt><dd>{{ scenario.window_cost|num(0) }}&nbsp;₽</dd>
-  <dt>Создан</dt><dd>{{ scenario.created_at.strftime('%d.%m.%Y %H:%M') }}</dd>
-</dl>
+</div>
 
 {# Окно хода подбора (static/planner.js). Данные сценария -- в атрибутах:
    часы, исходные окна, норматив; остальное присылает сервер по ходу. #}

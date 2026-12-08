@@ -38,6 +38,11 @@ DEFAULT_TEXT = "#000000"
 LEGEND_BG = "#ffffff"
 LEGEND_EDGE = "#cccccc"
 
+# Графики очереди и ожидания стоят в узкой колонке страницы сценария:
+# фигура меньше, чтобы подписи остались читаемыми, дюймы
+SIDE_WIDTH = 5.2
+SIDE_HEIGHT = 3.4
+
 # Тёмная тема. График -- картинка <img>, стили страницы на неё не
 # действуют, поэтому SVG переключает цвета сам: в него встраивается
 # <style> с @media (prefers-color-scheme: dark), который подменяет
@@ -176,8 +181,11 @@ def queue_chart(queue: list, open_hour: float, hours: int,
     overtime -- среднее время после закрытия, пока расходится очередь,
     мин. Если хотя бы в один день очередь не разошлась за QUEUE_TAIL,
     хвост обрезается; когда и в среднем она расходится дольше, в
-    заголовке написано, сколько."""
-    fig = Figure(figsize=(10, 3.4))
+    заголовке написано, сколько.
+
+    График узкий: на странице сценария он стоит в колонке рядом
+    с «Живым днём»."""
+    fig = Figure(figsize=(SIDE_WIDTH, SIDE_HEIGHT))
     ax = fig.subplots()
     queue, cut = crop_tail(queue, hours, slot)
     # open_hour -- время открытия в часах (8.5 -- это 8:30)
@@ -202,7 +210,7 @@ def queue_chart(queue: list, open_hour: float, hours: int,
     if cut:
         # Подпись в заголовке: внутри осей она легла бы на кривую
         ax.set_xlim(right=times[-1])
-        title = "Средняя длина очереди (показаны 2 ч после закрытия"
+        title = "Средняя длина очереди\n(показаны 2 ч после закрытия"
         if overtime >= QUEUE_TAIL:
             title += (f"; очередь расходится в среднем "
                       f"{duration(overtime)}")
@@ -211,20 +219,21 @@ def queue_chart(queue: list, open_hour: float, hours: int,
 
 
 def histogram_chart(histogram: dict, share_waiting: float):
-    """Распределение времени ожидания (только тех, кто ждал)."""
+    """Распределение времени ожидания (только тех, кто ждал); узкий,
+    как queue_chart."""
     edges, shares = histogram["edges"], histogram["shares"]
     # Никто не ждал (или доли округлились до нуля) -- рисовать нечего,
     # «0 %» уже видно в показателях
     if not edges or not any(shares):
         return None
-    fig = Figure(figsize=(10, 3.4))
+    fig = Figure(figsize=(SIDE_WIDTH, SIDE_HEIGHT))
     ax = fig.subplots()
     widths = [b - a for a, b in zip(edges, edges[1:])]
     ax.bar(edges[:-1], [s * 100 for s in shares], width=widths,
            align="edge", color=MEAN_COLOR, edgecolor=P95_COLOR)
     ax.set_xlabel("ожидание, мин")
     ax.set_ylabel("% всех клиентов")
-    ax.set_title(f"Распределение ожидания (ждали {share_waiting:.0%} "
+    ax.set_title(f"Распределение ожидания\n(ждали {share_waiting:.0%} "
                  "клиентов, остальные — 0 мин)")
     ax.grid(axis="y", alpha=0.3)
     return _to_base64(fig)

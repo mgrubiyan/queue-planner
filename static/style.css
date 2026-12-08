@@ -296,8 +296,8 @@ h3 { color: var(--ink); }
   display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 10px 0;
 }
 .verdict__value strong {
-  font-size: 44px; line-height: 1; letter-spacing: -0.02em; font-weight: 750;
-  color: var(--ink); font-variant-numeric: tabular-nums;
+  font-size: 56px; line-height: 1; letter-spacing: -0.02em; font-weight: 750;
+  color: var(--ink);
 }
 .verdict__value span { color: var(--muted); font-size: 14px; }
 .verdict__text { margin: 0; color: var(--text-2); font-size: 14px; max-width: 62ch; }
@@ -614,60 +614,94 @@ h3 { color: var(--ink); }
   color: var(--text); font: inherit;
 }
 
-/* «Попробуйте сами» (static/sandbox.js) */
-.sandbox__summary { margin: 0 0 16px; }
-.sandbox__summary .card.is-bad .card__value { color: var(--bad-text); }
-.sandbox__summary .card.is-estimate .card__value { color: var(--muted); }
-.sandbox__chart {
-  display: flex; gap: 4px; overflow-x: auto; padding: 4px 2px 6px;
+/* «По часам»: таблица-график. Столбики и клетки рисует шаблон,
+   static/sandbox.js делает клетки ползунками (.is-live) и показывает
+   чужое расписание (.is-trial: погрешности и среднего у него нет). */
+.daychart { display: flex; flex-direction: column; gap: 14px; scroll-margin-top: 16px; }
+.daychart__head {
+  display: flex; flex-wrap: wrap; align-items: flex-start;
+  justify-content: space-between; gap: 12px 28px;
+}
+.daychart__intro { flex: 1 1 420px; min-width: 0; }
+.daychart__title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.daychart__title h2 { margin: 0; font-size: 22px; }
+.daychart__mode {
+  padding: 3px 10px; border-radius: 999px; font-size: 13px; font-weight: 600;
+  background: var(--line-soft); color: var(--muted);
+}
+.daychart__mode.is-trial { background: var(--ok-soft); color: var(--ok); }
+.daychart__lead { margin: 6px 0 0; max-width: 680px; font-size: 14px; color: var(--text-2); }
+.daychart__stats { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 0; }
+.daychart__stats dt { font-size: 13px; color: var(--muted); }
+.daychart__stats dd {
+  margin: 2px 0 0; font-size: 22px; font-weight: 700; color: var(--ink);
+  white-space: nowrap;
+}
+.daychart__stats small { font-size: 13px; font-weight: 500; color: var(--muted); }
+.daychart__stats dd.is-bad { color: var(--bad-text); }
+.daychart__stats dd.is-estimate { color: var(--muted); }
+/* relative: скрытые подписи (.sr-only) прокручиваются вместе с таблицей,
+   а не растягивают страницу вбок */
+.daychart .day-wrap {
+  position: relative; padding: 0; border: 0; border-radius: 0; box-shadow: none;
   user-select: none; -webkit-user-select: none;
 }
-.sandbox__col {
-  flex: 1 0 30px; display: flex; flex-direction: column; align-items: center;
-  min-width: 30px;
-}
-.sandbox__bars { position: relative; width: 100%; height: 120px; margin-bottom: 8px; }
-/* Норматив; --limit-at задаёт sandbox.js по своей шкале */
-.sandbox__bars::after {
-  content: ""; position: absolute; left: -2px; right: -2px; bottom: var(--limit-at);
+.daychart .day tbody th { width: 128px; }
+.daychart__bars-row td { vertical-align: bottom; padding-bottom: 8px; }
+.daychart__bars { position: relative; height: 150px; margin: 0 2px; }
+/* Норматив; --limit-at -- из шаблона, по той же шкале, что и столбики */
+.daychart__bars::after {
+  content: ""; position: absolute; left: -4px; right: -4px; bottom: var(--limit-at);
   border-top: 1.5px dashed var(--bad-fill); pointer-events: none;
 }
-.sandbox__sim, .sandbox__erl {
-  position: absolute; bottom: 0; display: block; height: 0;
-  transition: height 220ms var(--ease-out), opacity 150ms ease;
+.daychart__sim, .daychart__erl, .daychart__ci { position: absolute; bottom: 0; display: block; }
+.daychart__sim {
+  left: 24%; right: 24%; border-radius: 4px 4px 0 0; background: var(--ok-fill);
+  transform-origin: bottom;
+  /* Столбики один раз вырастают при открытии страницы, по очереди */
+  transition: height 220ms var(--ease-out), opacity 150ms ease,
+              transform 600ms var(--ease-out) calc(var(--k, 0) * 35ms);
 }
-.sandbox__sim {
-  left: 22%; right: 22%; border-radius: 4px 4px 0 0; background: var(--ok-fill);
+@starting-style {
+  .daychart__sim { transform: scaleY(0); }
 }
-.sandbox__sim.is-bad { background: var(--bad-fill); }
-.sandbox__chart.is-stale .sandbox__sim { opacity: 0.3; }
-.sandbox__erl {
-  left: 10%; right: 10%; border: 1.5px dashed var(--muted); border-bottom: 0;
-  border-radius: 4px 4px 0 0;
+.daychart__sim.is-bad { background: var(--bad-fill); }
+.daychart__wrap.is-stale .daychart__sim { opacity: 0.3; }
+.daychart__ci {
+  left: 50%; width: 2px; margin-left: -1px; border-radius: 1px;
+  background: var(--ink); opacity: 0.5;
 }
-.sandbox__erl.is-bad { border-color: var(--bad-text); }
+.daychart.is-trial .daychart__ci { display: none; }
+.daychart__erl {
+  display: none; height: 0; left: 8%; right: 8%;
+  border: 1.5px dashed var(--muted); border-bottom: 0; border-radius: 4px 4px 0 0;
+  transition: height 220ms var(--ease-out);
+}
+.daychart.is-live .daychart__erl { display: block; }
+.daychart__erl.is-bad { border-color: var(--bad-text); }
 /* Окна не справляются: по формуле очередь растёт без конца */
-.sandbox__erl.is-inf { border-top-style: none; }
-.sandbox__val {
+.daychart__erl.is-inf { border-top-style: none; }
+.daychart__val {
   position: absolute; top: -2px; left: 0; right: 0; text-align: center;
-  font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums;
+  font-size: 12px; font-weight: 600; color: var(--text-2);
 }
-.sandbox__slider {
-  padding: 6px 5px; border-radius: 8px; cursor: ns-resize; touch-action: none;
-}
-.sandbox__slider:focus-visible { outline: 2px solid var(--ok); outline-offset: 1px; }
+.daychart__val.is-bad { color: var(--bad-text); }
+.daychart__slider { display: block; padding: 6px 0; border-radius: 8px; }
+.daychart.is-live .daychart__slider { cursor: ns-resize; touch-action: none; }
+.daychart__slider:focus-visible { outline: 2px solid var(--ok); outline-offset: 1px; }
 @media (hover: hover) and (pointer: fine) {
-  .sandbox__slider:hover { background: var(--line-soft); }
+  .daychart.is-live .daychart__slider:hover { background: var(--line-soft); }
 }
-.sandbox .slots { margin: 0; }
-.sandbox .slot { height: var(--cell); }
-.sandbox__count {
-  margin-top: 4px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--ink);
+.daychart .slots { margin: 0; }
+.daychart .slot { height: var(--cell); }
+.daychart__count { font-weight: 700; color: var(--ink); }
+.daychart__count.is-changed { color: var(--ok); }
+.daychart__foot {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 8px 20px; padding-top: 12px; border-top: 1px solid var(--line-soft); font-size: 14px;
 }
-.sandbox__count.is-changed { color: var(--ok); }
-.sandbox__tick { font-size: 12px; color: var(--muted); }
 .sandbox__legend {
-  display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 8px 0 0;
+  display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0;
   font-size: 13px; color: var(--muted);
 }
 .sandbox__key {
@@ -675,13 +709,50 @@ h3 { color: var(--ink); }
   vertical-align: -1px; border-radius: 2px;
 }
 .sandbox__key--sim { background: var(--ok-fill); }
+.sandbox__key--bad { background: var(--bad-fill); }
 .sandbox__key--erl { border: 1.5px dashed var(--muted); }
 .sandbox__key--limit { height: 0; border-top: 1.5px dashed var(--bad-fill); vertical-align: 3px; }
-.sandbox__status { min-height: 1.4em; margin: 10px 0 0; font-size: 14px; color: var(--muted); }
-.sandbox__actions { margin-top: 12px; }
+.sandbox__status { min-height: 1.4em; margin: 0; font-size: 14px; color: var(--muted); }
 @media (prefers-reduced-motion: reduce) {
-  .sandbox__sim, .sandbox__erl { transition: none; }
+  .daychart__sim, .daychart__erl { transition: none; }
 }
+
+/* ---------- Раскладка страницы сценария ---------- */
+.content--wide { max-width: 1240px; }
+/* Ссылки на разделы под заголовком */
+.toc { display: flex; flex-wrap: wrap; gap: 6px; margin: -6px 0 20px; }
+.toc a {
+  display: inline-flex; align-items: center; min-height: 36px; padding: 0 14px;
+  border-radius: 999px; border: 1px solid var(--line); background: var(--surface);
+  color: var(--text); font-size: 14px; text-decoration: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .toc a:hover { border-color: var(--line-strong); color: var(--ink); }
+}
+section[id], h2[id] { scroll-margin-top: 16px; }
+/* Два столбца: главное шире, рядом -- то, что его объясняет; на узком
+   экране -- друг под другом */
+.split { display: flex; flex-wrap: wrap; gap: 16px; align-items: stretch; margin: 0 0 16px; }
+.split__main { flex: 3 1 540px; min-width: 0; }
+.split__side { flex: 2 1 320px; min-width: 0; }
+.split > .verdict, .split > .cards { margin: 0; }
+.cards--2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* «Почему так»: «Живой день» и графики дня. Два зала (подбор или
+   «Показать в живом дне») -- анимация во всю ширину, графики под ней. */
+.why .live h3 { margin: 0 0 6px; font-size: 17px; }
+.why .live .lead { font-size: 14px; }
+.why__charts { display: flex; flex-wrap: wrap; gap: 16px; align-content: flex-start; }
+.why__charts .chart-wrap { flex: 1 1 320px; margin: 0; }
+.why .split:has(.live__halls--two) > .live,
+.why .split:has(.live__halls--two) > .why__charts { flex-basis: 100%; }
+/* Параметры -- две пары колонок на широком экране, под ними метод */
+.about { margin-top: 40px; }
+.about h2 { margin-top: 0; }
+@media (min-width: 1100px) {
+  .about .params { grid-template-columns: repeat(2, minmax(160px, max-content) minmax(0, 1fr)); }
+  .about .params dt:nth-last-of-type(-n+2), .about .params dd:nth-last-of-type(-n+2) { border-bottom: 0; }
+}
+.method .chart-wrap { margin: 0 0 20px; }
 
 /* «Как получены эти цифры» */
 .method {
@@ -1075,7 +1146,7 @@ h3 { color: var(--ink); }
   .card { padding: 12px 14px; }
   .card__value { font-size: 20px; }
   .verdict--main { padding: 16px; }
-  .verdict__value strong { font-size: 36px; }
+  .verdict__value strong { font-size: 44px; }
   .form fieldset { grid-template-columns: 1fr; padding: 18px 16px; }
   .params { grid-template-columns: 1fr; padding: 4px 16px; }
   .params dt { padding-bottom: 0; border-bottom: 0; }
@@ -1123,6 +1194,8 @@ h3 { color: var(--ink); }
      он остаётся крупным и прокручивается по горизонтали, как таблицы. */
   .chart-wrap { overflow-x: auto; padding: 8px; }
   .chart-wrap .chart { width: 720px; max-width: none; }
+  /* Узкие графики «Почему так» помещаются в экран и так */
+  .why__charts .chart-wrap .chart { width: 100%; }
   .plan { padding: 20px 16px; }
   .plan__steps { gap: 4px; font-size: 13px; line-height: 1.35; }
   /* Строка хода подбора -- до трёх строк, место под неё постоянное,
