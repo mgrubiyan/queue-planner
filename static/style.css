@@ -700,20 +700,22 @@ h3 { color: var(--ink); }
 /* «По часам»: таблица-график. Столбики и клетки рисует шаблон,
    static/sandbox.js делает клетки ползунками (.is-live) и показывает
    чужое расписание (.is-trial: погрешности и среднего у него нет). */
-.daychart { display: flex; flex-direction: column; gap: 14px; }
+.daychart__panel { display: flex; flex-direction: column; gap: 14px; }
 .daychart__head {
   display: flex; flex-wrap: wrap; align-items: flex-start;
   justify-content: space-between; gap: 12px 28px;
 }
-.daychart__intro { flex: 1 1 420px; min-width: 0; }
-.daychart__title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+/* Строка заголовка -- с отступами обычного h2 разделов */
+.daychart__title {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 44px 0 12px;
+}
 .daychart__title h2 { margin: 0; }
 .daychart__mode {
   padding: 3px 10px; border-radius: 999px; font-size: 13px; font-weight: 600;
   background: var(--line-soft); color: var(--muted);
 }
 .daychart__mode.is-trial { background: var(--ok-soft); color: var(--ok); }
-.daychart__lead { margin: 6px 0 0; max-width: 680px; font-size: 14px; color: var(--text-2); }
+.daychart__lead { flex: 1 1 420px; min-width: 0; margin: 0; max-width: 680px; font-size: 14px; color: var(--text-2); }
 .daychart__stats { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 0; }
 .daychart__stats dt { font-size: 13px; color: var(--muted); }
 .daychart__stats dd {
@@ -812,10 +814,8 @@ h3 { color: var(--ink); }
 @media (hover: hover) and (pointer: fine) {
   .fold__btn:hover .fold__icon { color: var(--ink); }
 }
-/* Свёрнутый раздел: видна только строка с заголовком; у «По часам»
-   заголовок делит шапку с пояснением и цифрами -- они тоже прячутся */
-.is-folded > :not(:has(.fold__btn)),
-.is-folded .daychart__lead, .is-folded .daychart__stats { display: none; }
+/* Свёрнутый раздел: видна только строка с заголовком */
+.is-folded > :not(:has(.fold__btn)) { display: none; }
 .toc a {
   display: inline-flex; align-items: center; min-height: 36px; padding: 0 14px;
   border-radius: 999px; border: 1px solid var(--line); background: var(--surface);
