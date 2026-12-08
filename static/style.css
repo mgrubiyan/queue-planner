@@ -800,6 +800,19 @@ h3 { color: var(--ink); }
 .content--wide { max-width: 1240px; }
 /* Ссылки на разделы под заголовком */
 .toc { display: flex; flex-wrap: wrap; gap: 6px; margin: -6px 0 20px; }
+/* Сворачиваемые разделы (fold.js): заголовок -- кнопка со стрелкой */
+.fold__btn {
+  display: inline-flex; align-items: center; gap: 8px; padding: 0; margin: 0;
+  border: 0; background: none; color: inherit; font: inherit; text-align: left;
+  cursor: pointer;
+}
+.fold__icon { flex: none; color: var(--muted); transition: transform 180ms var(--ease-out); }
+.is-folded .fold__icon { transform: rotate(-90deg); }
+.fold__btn:focus-visible { outline: 2px solid var(--ok); outline-offset: 3px; border-radius: 4px; }
+@media (hover: hover) and (pointer: fine) {
+  .fold__btn:hover .fold__icon { color: var(--ink); }
+}
+.is-folded [data-fold-body] { display: none !important; }
 .toc a {
   display: inline-flex; align-items: center; min-height: 36px; padding: 0 14px;
   border-radius: 999px; border: 1px solid var(--line); background: var(--surface);

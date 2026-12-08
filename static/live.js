@@ -523,7 +523,8 @@
     // Высота блока меняется и от переноса строки счётчиков; заново
     // раскладывать зал нужно только при другой ширине
     new ResizeObserver(() => {
-      if (hallsBox.clientWidth !== width) resize();
+      // 0 -- раздел свёрнут: раскладка подождёт, пока его откроют
+      if (hallsBox.clientWidth && hallsBox.clientWidth !== width) resize();
     }).observe(hallsBox);
     const recolor = () => {
       colors = readColors();
