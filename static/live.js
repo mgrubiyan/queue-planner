@@ -530,7 +530,7 @@
       render();
     };
     darkScheme.addEventListener("change", recolor);
-    window.addEventListener("theme:change", recolor);
+    document.addEventListener("theme:change", recolor);
 
     // Запуск, когда блок показался на экране (кроме «меньше движения»)
     const observer = new IntersectionObserver((entries) => {

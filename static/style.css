@@ -100,6 +100,45 @@
 }
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] { color-scheme: dark; }
+/* Браузер без light-dark() (Safari до 17.5) не понял бы ни одной
+   переменной цвета -- ему светлая тема без переключателя */
+@supports not (color: light-dark(#000, #fff)) {
+  :root {
+    --bg: #f6f3ec;
+    --surface: #fffdf9;
+    --surface-2: #f9f6f0;
+    --ink: #1d1a15;
+    --ink-2: #3a342b;
+    --text: #29241e;
+    --text-2: #4b443a;
+    --muted: #6a6256;
+    --line: #e3ddd1;
+    --line-soft: #efeae0;
+    --line-strong: #cdc5b5;
+    --ok: #1f5fad;
+    --ok-dark: #174a87;
+    --ok-soft: #e6eef9;
+    --ok-line: #bfd2ee;
+    --ok-fill: #3b7dd8;
+    --bad: #8f3605;
+    --bad-text: #a33a06;
+    --bad-soft: #fff6ef;
+    --bad-chip: #ffdcc2;
+    --bad-line: #f5c7a6;
+    --warn: #6b4a00;
+    --warn-soft: #fff4d6;
+    --warn-line: #f0dca6;
+    --on-ink: #ffffff;
+    --field: #fffdf9;
+    --field-bad: #fffaf6;
+    --track: #ebe4d7;
+    --track-bad: #f1e3d8;
+    --bar: #d8d0c1;
+    --bar-strong: #c7beae;
+    --tile: #1d1a15;
+  }
+  .theme { display: none !important; }
+}
 
 
 * { box-sizing: border-box; }
@@ -1165,10 +1204,13 @@ section[id], h2[id] { scroll-margin-top: 16px; }
      (на совсем узком экране строка прокручивается) */
   .side { border-right: 0; border-bottom: 1px solid var(--line); }
   .side__inner { position: relative; min-height: 0; gap: 4px; padding: 12px 16px 6px; }
-  .theme { position: absolute; top: 10px; right: 16px; margin: 0; }
-  .theme button { flex: none; width: 36px; padding: 0; }
+  .theme { position: absolute; top: 9px; right: 16px; margin: 0; }
+  .theme button { flex: none; width: 36px; min-height: 32px; padding: 0; }
+  .brand { margin-right: 124px; }
   .theme button span {
-    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+    /* то же, что .sr-only: подпись остаётся для экранной читалки */
+    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+    overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
   }
   .brand { padding: 2px 0; }
   .brand small { display: none; }
