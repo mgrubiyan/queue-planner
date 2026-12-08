@@ -43,16 +43,26 @@
     return forms[2];
   }
 
+  // Цвета темы для холста. В переменной лежит текст «light-dark(a, b)»,
+  // холст его не поймёт: готовый цвет браузер вычисляет на пробном
+  // элементе (с учётом выбранной темы).
   function readColors() {
-    const style = getComputedStyle(document.documentElement);
-    const v = (name) => style.getPropertyValue(name).trim();
-    return {
+    const probe = document.createElement("i");
+    probe.hidden = true;
+    document.body.append(probe);
+    const v = (name) => {
+      probe.style.color = `var(${name})`;
+      return getComputedStyle(probe).color;
+    };
+    const colors = {
       text: v("--text"), muted: v("--muted"), line: v("--line"),
       lineSoft: v("--line-soft"), surface: v("--surface"),
       ok: v("--ok-fill"), okSoft: v("--ok-soft"), okLine: v("--ok-line"),
       bad: v("--bad-fill"), track: v("--track"),
       font: getComputedStyle(document.body).fontFamily,
     };
+    probe.remove();
+    return colors;
   }
 
   // Один зал: данные дня, заранее посчитанные ряды и рисование
@@ -520,6 +530,7 @@
       render();
     };
     darkScheme.addEventListener("change", recolor);
+    window.addEventListener("theme:change", recolor);
 
     // Запуск, когда блок показался на экране (кроме «меньше движения»)
     const observer = new IntersectionObserver((entries) => {
