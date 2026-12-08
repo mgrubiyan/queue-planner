@@ -38,52 +38,58 @@
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
+/* Цвета обеих тем: light-dark(светлая, тёмная). Какую брать, решает
+   color-scheme: по умолчанию -- как в системе, а переключатель темы
+   в меню (theme.js) ставит data-theme="light" или "dark". Синий
+   и оранжевый в тёмной теме остаются «выполнен» и «нарушен», но
+   светлее: на тёмном фоне тёмно-синий и тёмно-оранжевый текст не
+   читается. */
 :root {
-  --bg: #f6f3ec;
-  --surface: #fffdf9;
-  --surface-2: #f9f6f0;
-  --ink: #1d1a15;
-  --ink-2: #3a342b;
-  --text: #29241e;
-  --text-2: #4b443a;
-  --muted: #6a6256;
-  --line: #e3ddd1;
-  --line-soft: #efeae0;
-  --line-strong: #cdc5b5;
+  color-scheme: light dark;
+  --bg: light-dark(#f6f3ec, #13110d);
+  --surface: light-dark(#fffdf9, #1b1814);
+  --surface-2: light-dark(#f9f6f0, #221f1a);
+  --ink: light-dark(#1d1a15, #f4efe6);
+  --ink-2: light-dark(#3a342b, #dcd5c8);
+  --text: light-dark(#29241e, #e7e1d6);
+  --text-2: light-dark(#4b443a, #c3bbad);
+  --muted: light-dark(#6a6256, #a1988a);
+  --line: light-dark(#e3ddd1, #353029);
+  --line-soft: light-dark(#efeae0, #29251f);
+  --line-strong: light-dark(#cdc5b5, #4a443a);
 
   /* Норматив выполнен */
-  --ok: #1f5fad;
-  --ok-dark: #174a87;
-  --ok-soft: #e6eef9;
-  --ok-line: #bfd2ee;
-  --ok-fill: #3b7dd8;
+  --ok: light-dark(#1f5fad, #82b2f2);
+  --ok-dark: light-dark(#174a87, #a9caf6);
+  --ok-soft: light-dark(#e6eef9, #172a45);
+  --ok-line: light-dark(#bfd2ee, #2d4a74);
+  --ok-fill: light-dark(#3b7dd8, #4a8ae0);
   /* Норматив нарушен */
-  --bad: #8f3605;
-  --bad-text: #a33a06;
-  --bad-soft: #fff6ef;
-  --bad-chip: #ffdcc2;
-  --bad-line: #f5c7a6;
+  --bad: light-dark(#8f3605, #ffb48c);
+  --bad-text: light-dark(#a33a06, #ffa274);
+  --bad-soft: light-dark(#fff6ef, #2a1a12);
+  --bad-chip: light-dark(#ffdcc2, #4b2a17);
+  --bad-line: light-dark(#f5c7a6, #6b3b20);
   --bad-fill: #e8661c;
   /* Предупреждение (не про норматив) */
-  --warn: #6b4a00;
-  --warn-soft: #fff4d6;
-  --warn-line: #f0dca6;
+  --warn: light-dark(#6b4a00, #f2d27c);
+  --warn-soft: light-dark(#fff4d6, #2c2412);
+  --warn-line: light-dark(#f0dca6, #5a4a1e);
 
   /* Текст на заливке цвета --ink (основная кнопка, активный пункт) */
-  --on-ink: #ffffff;
-  --field: #fffdf9;        /* поля ввода */
-  --field-bad: #fffaf6;    /* поле с ошибкой */
-  --track: #ebe4d7;        /* дорожка шкалы */
-  --track-bad: #f1e3d8;
-  --bar: #d8d0c1;          /* столбики потока */
-  --bar-strong: #c7beae;
-  --tile: #1d1a15;         /* плашка с кодом ошибки */
+  --on-ink: light-dark(#ffffff, #13110d);
+  --field: light-dark(#fffdf9, #16140f);        /* поля ввода */
+  --field-bad: light-dark(#fffaf6, #2a1a12);    /* поле с ошибкой */
+  --track: light-dark(#ebe4d7, #352f27);        /* дорожка шкалы */
+  --track-bad: light-dark(#f1e3d8, #3b2a21);
+  --bar: light-dark(#d8d0c1, #4b453b);          /* столбики потока */
+  --bar-strong: light-dark(#c7beae, #5b5448);
+  --tile: light-dark(#1d1a15, #2f2a23);         /* плашка с кодом ошибки */
   /* Подложка графиков; сами SVG прозрачные и следуют теме */
   --chart-bg: var(--surface);
   /* Текст и заголовки с крупными числами */
   --sans: "Golos Text", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --serif: "PT Serif", "Golos Text", Georgia, serif;
-  color-scheme: light dark;
 
   --radius: 14px;
   --radius-sm: 10px;
@@ -92,49 +98,48 @@
   /* Резкое ease-out: движение начинается сразу, отклик ощущается быстрым */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 }
-
-/* Тёмная тема -- по настройке системы. Синий и оранжевый остаются
-   «выполнен» и «нарушен», но светлее: на тёмном фоне тёмно-синий
-   и тёмно-оранжевый текст не читается. */
-@media (prefers-color-scheme: dark) {
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+/* Браузер без light-dark() (Safari до 17.5) не понял бы ни одной
+   переменной цвета -- ему светлая тема без переключателя */
+@supports not (color: light-dark(#000, #fff)) {
   :root {
-    --bg: #13110d;
-    --surface: #1b1814;
-    --surface-2: #221f1a;
-    --ink: #f4efe6;
-    --ink-2: #dcd5c8;
-    --text: #e7e1d6;
-    --text-2: #c3bbad;
-    --muted: #a1988a;
-    --line: #353029;
-    --line-soft: #29251f;
-    --line-strong: #4a443a;
-
-    --ok: #82b2f2;
-    --ok-dark: #a9caf6;
-    --ok-soft: #172a45;
-    --ok-line: #2d4a74;
-    --ok-fill: #4a8ae0;
-    --bad: #ffb48c;
-    --bad-text: #ffa274;
-    --bad-soft: #2a1a12;
-    --bad-chip: #4b2a17;
-    --bad-line: #6b3b20;
-    --bad-fill: #e8661c;
-    --warn: #f2d27c;
-    --warn-soft: #2c2412;
-    --warn-line: #5a4a1e;
-
-    --on-ink: #13110d;
-    --field: #16140f;
-    --field-bad: #2a1a12;
-    --track: #352f27;
-    --track-bad: #3b2a21;
-    --bar: #4b453b;
-    --bar-strong: #5b5448;
-    --tile: #2f2a23;
+    --bg: #f6f3ec;
+    --surface: #fffdf9;
+    --surface-2: #f9f6f0;
+    --ink: #1d1a15;
+    --ink-2: #3a342b;
+    --text: #29241e;
+    --text-2: #4b443a;
+    --muted: #6a6256;
+    --line: #e3ddd1;
+    --line-soft: #efeae0;
+    --line-strong: #cdc5b5;
+    --ok: #1f5fad;
+    --ok-dark: #174a87;
+    --ok-soft: #e6eef9;
+    --ok-line: #bfd2ee;
+    --ok-fill: #3b7dd8;
+    --bad: #8f3605;
+    --bad-text: #a33a06;
+    --bad-soft: #fff6ef;
+    --bad-chip: #ffdcc2;
+    --bad-line: #f5c7a6;
+    --warn: #6b4a00;
+    --warn-soft: #fff4d6;
+    --warn-line: #f0dca6;
+    --on-ink: #ffffff;
+    --field: #fffdf9;
+    --field-bad: #fffaf6;
+    --track: #ebe4d7;
+    --track-bad: #f1e3d8;
+    --bar: #d8d0c1;
+    --bar-strong: #c7beae;
+    --tile: #1d1a15;
   }
+  .theme { display: none !important; }
 }
+
 
 * { box-sizing: border-box; }
 
@@ -192,7 +197,7 @@ h3 { color: var(--ink); }
   background: var(--surface); border-right: 1px solid var(--line);
 }
 .side__inner {
-  position: sticky; top: 0;
+  position: sticky; top: 0; min-height: 100vh; min-height: 100dvh;
   display: flex; flex-direction: column; gap: 22px; padding: 20px 14px;
 }
 .main {
@@ -222,6 +227,26 @@ h3 { color: var(--ink); }
 .nav a.active { background: var(--ink); color: var(--on-ink); }
 @media (hover: hover) and (pointer: fine) {
   .nav a:not(.active):hover { background: var(--surface-2); color: var(--ink); }
+}
+
+/* Переключатель темы (theme.js): три кнопки в одной рамке, внизу меню */
+.theme {
+  display: flex; gap: 2px; padding: 3px; margin-top: auto;
+  border: 1px solid var(--line); border-radius: 11px; background: var(--bg);
+}
+.theme[hidden] { display: none; }
+.theme button {
+  flex: 1 1 0; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  min-height: 34px; padding: 0 6px; border: 0; border-radius: 8px;
+  background: transparent; color: var(--muted);
+  font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+.theme button svg { flex: none; }
+.theme button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
+.theme button:focus-visible { outline: 2px solid var(--ok); outline-offset: 1px; }
+@media (hover: hover) and (pointer: fine) {
+  .theme button:not([aria-pressed="true"]):hover { color: var(--ink); }
 }
 
 .footer {
@@ -895,13 +920,10 @@ section[id], h2[id] { scroll-margin-top: 16px; }
 .hours__preset {
   min-height: 40px; padding: 0 32px 0 12px; border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm); font: inherit; font-size: 14px; font-weight: 600;
-  color: var(--ink); background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23556070' stroke-width='1.6'/%3E%3C/svg%3E") no-repeat right 12px center;
+  color: var(--ink); background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%238a8173' stroke-width='1.6'/%3E%3C/svg%3E") no-repeat right 12px center;
   appearance: none; cursor: pointer;
 }
 .hours__preset:focus-visible { outline: 2px solid var(--ok); outline-offset: 2px; }
-@media (prefers-color-scheme: dark) {
-  .hours__preset { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23aab4c3' stroke-width='1.6'/%3E%3C/svg%3E"); }
-}
 .hours__status { flex-basis: 100%; margin: 0; min-height: 1.4em; font-size: 13px; color: var(--text-2); }
 .hours__status:empty { min-height: 0; }
 .hours__table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
@@ -1181,7 +1203,15 @@ section[id], h2[id] { scroll-margin-top: 16px; }
   /* Меню -- полоса сверху: название, под ним ссылки в одну строку
      (на совсем узком экране строка прокручивается) */
   .side { border-right: 0; border-bottom: 1px solid var(--line); }
-  .side__inner { position: static; gap: 4px; padding: 12px 16px 6px; }
+  .side__inner { position: relative; min-height: 0; gap: 4px; padding: 12px 16px 6px; }
+  .theme { position: absolute; top: 9px; right: 16px; margin: 0; }
+  .theme button { flex: none; width: 36px; min-height: 32px; padding: 0; }
+  .brand { margin-right: 124px; }
+  .theme button span {
+    /* то же, что .sr-only: подпись остаётся для экранной читалки */
+    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+    overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
+  }
   .brand { padding: 2px 0; }
   .brand small { display: none; }
   .brand__mark { width: 30px; height: 30px; }
