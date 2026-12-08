@@ -1,5 +1,6 @@
-// «Попробуйте сами»: окна по интервалам -- столбики клеток, как в таблице
-// «По часам» (клетка -- место в зале, закрашена -- окно открыто).
+// «По часам»: таблицу со столбиками и клетками окон рисует сервер
+// (templates/scenario_detail.html), здесь клетки становятся ползунками
+// (клетка -- место в зале, закрашена -- окно открыто).
 //
 // Пока столбик тянут, оценка по формуле Эрланга C считается здесь же,
 // мгновенно (контур; erlang.js). Когда отпустили, сервер прогоняет
@@ -13,16 +14,27 @@
   const KEY_DELAY = 350;    // мс после нажатия стрелки -- и считаем
   const RETRY_DELAY = 1500; // мс: сервер занят или лимит запросов;
   const MAX_RETRIES = 5;    // пауза растёт с каждой попыткой
-  // Шкала столбиков -- до SCALE нормативов; пунктир норматива рисует CSS
-  // на высоте --limit-at (.sandbox__bars::after)
-  const SCALE = 3;
   const one = new Intl.NumberFormat("ru-RU", {
     minimumFractionDigits: 1, maximumFractionDigits: 1,
   });
   const whole = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 0 });
+  // Окно-часы при шаге 15 мин кратны четверти: «27», «2,25»
+  const hoursFormat = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 });
   const signed = (value, format) =>
     (value > 0 ? "+" : value < 0 ? "−" : "") + format.format(Math.abs(value));
   const sum = (list) => list.reduce((a, b) => a + b, 0);
+
+  // Время ожидания рядом с нормативом, как фильтр wait на сервере
+  // (formatting.format_wait): если округление скрыло бы превышение
+  // (10,04 при нормативе 10), знаков больше, но не больше трёх
+  function wait(value, limit) {
+    let digits = 1;
+    const rounded = (d) => Math.round(value * 10 ** d) / 10 ** d;
+    while (value > limit && rounded(digits) <= limit && digits < 3) digits += 1;
+    return value.toLocaleString("ru-RU", {
+      minimumFractionDigits: digits, maximumFractionDigits: digits,
+    });
+  }
 
   function plural(n, forms) {
     const tens = n % 100;
@@ -37,72 +49,73 @@
     const arrivals = JSON.parse(data.arrivals);
     const current = JSON.parse(data.windows);
     const labels = JSON.parse(data.labels);
-    const ticks = JSON.parse(data.ticks);
     const slot = Number(data.slot);
     const service = Number(data.service);
     const room = Number(data.room);
     const limit = Number(data.limit);
+    const top = Number(data.top);  // шкала столбиков -- из шаблона
     const pageDays = Number(data.days);
-    const unit = slot === 60 ? "час" : "интервал";
     const role = (name) => section.querySelector(`[data-role=${name}]`);
     const chart = role("chart");
-    const summary = role("summary");
+    const mode = role("mode");
     const status = role("status");
     const save = role("save");
+    const copyUrl = save.href;
+    const worstBox = role("worst");
+    const costBox = role("cost");
+    const hoursBox = role("hours");
 
     const key = (list) => list.join(",");
+    const currentKey = key(current);
     const cost = Number(data.cost);
     // "3,4,4" -> ответ сервера; для текущих окон -- цифры самой страницы
-    const results = new Map([[key(current), {
+    const base = {
       days: pageDays, hourly_p95: JSON.parse(data.p95), cost, base_cost: cost,
-    }]]);
+    };
+    const results = new Map([[currentKey, base]]);
     let windows = current.slice();
-    let shown = results.get(key(current));  // последний полученный ответ
+    let shown = base;                       // последний полученный ответ
     let drawn = null;                       // по нему нарисованы заливки
+    let drawnTrial = null;                  // и для каких окон: своих?
     let inFlight = false;
     let keyTimer = 0;
     let retries = 0;
 
-    const before = (sum(current) * slot) / 60;  // окно-часов сейчас
     const minOf = (k) => (k === windows.length - 1 ? 1 : 0);
-    const top = limit * SCALE;
+    const nowHours = hoursFormat.format((sum(current) * slot) / 60);
     const height = (minutes) =>
       `${(100 * Math.min(minutes, top)) / top}%`;
     const estimateAt = (k) =>
       erlangWait95(arrivals[k] / slot, service, windows[k]);
 
     // ---------- Столбики ----------
-    const cell = Math.max(5, Math.min(14, Math.floor(150 / room) - 3));
-    chart.style.setProperty("--cell", `${cell}px`);
-    chart.style.setProperty("--limit-at", `${100 / SCALE}%`);
-    const columns = windows.map((_, k) => {
-      const column = document.createElement("div");
-      column.className = "sandbox__col";
-      column.innerHTML =
-        '<div class="sandbox__bars" aria-hidden="true">' +
-        '<i class="sandbox__sim"></i><i class="sandbox__erl"></i>' +
-        '<span class="sandbox__val"></span></div>' +
-        '<div class="sandbox__slider" role="slider" tabindex="0">' +
-        '<span class="slots">' + '<i class="slot"></i>'.repeat(room) +
-        "</span></div>" +
-        '<span class="sandbox__count"></span>' +
-        '<span class="sandbox__tick"></span>';
-      const slider = column.querySelector("[role=slider]");
-      slider.setAttribute("aria-label", `Окон, ${labels[k]}`);
-      slider.setAttribute("aria-valuemin", minOf(k));
-      slider.setAttribute("aria-valuemax", room);
-      column.querySelector(".sandbox__tick").textContent = ticks[k];
-      chart.append(column);
-      return {
-        slider,
-        slots: column.querySelector(".slots"),
-        cells: column.querySelectorAll(".slot"),
-        sim: column.querySelector(".sandbox__sim"),
-        erl: column.querySelector(".sandbox__erl"),
-        value: column.querySelector(".sandbox__val"),
-        count: column.querySelector(".sandbox__count"),
-      };
-    });
+    // Числа под столбиками и среднее ожидание -- из шаблона: для текущих
+    // окон они возвращаются как были. У своего расписания только 95 %:
+    // погрешности и среднего try.json не считает (.is-trial, прочерк)
+    const bars = section.querySelectorAll(".daychart__bars");
+    const counts = section.querySelectorAll(".daychart__count");
+    const means = section.querySelectorAll(".daychart__mean");
+    const columns = [...section.querySelectorAll(".daychart__slider")]
+      .map((slider, k) => {
+        slider.setAttribute("role", "slider");
+        slider.tabIndex = 0;
+        slider.setAttribute("aria-label", `Окон, ${labels[k]}`);
+        slider.setAttribute("aria-valuemin", minOf(k));
+        slider.setAttribute("aria-valuemax", room);
+        const value = bars[k].querySelector(".daychart__val");
+        return {
+          slider,
+          slots: slider.querySelector(".slots"),
+          cells: slider.querySelectorAll(".slot"),
+          sim: bars[k].querySelector(".daychart__sim"),
+          erl: bars[k].querySelector(".daychart__erl"),
+          value,
+          valueText: value.textContent,
+          count: counts[k],
+          mean: means[k],
+          meanText: means[k].textContent,
+        };
+      });
 
     // ---------- Отрисовка ----------
     // Клетки, число окон и контур Эрланга одного столбика
@@ -125,15 +138,23 @@
     // Заливки по ответу сервера (бледные, пока эти окна не посчитаны),
     // итоги и ссылка «Сохранить»
     function update() {
-      const fresh = results.get(key(windows));
+      const wanted = key(windows);
+      const fresh = results.get(wanted);
+      const trial = wanted !== currentKey;
+      // Вернулись к уже посчитанным окнам («Как сейчас») -- их и рисуем
+      if (fresh) shown = fresh;
       chart.classList.toggle("is-stale", !fresh);
-      if (shown !== drawn) {
+      if (shown !== drawn || trial !== drawnTrial) {
         drawn = shown;
+        drawnTrial = trial;
+        section.classList.toggle("is-trial", trial);
         columns.forEach((c, k) => {
           const p95 = shown.hourly_p95[k];
           c.sim.style.height = height(p95);
           c.sim.classList.toggle("is-bad", p95 > limit);
-          c.value.textContent = p95 > top ? "↑" : one.format(p95);
+          c.value.classList.toggle("is-bad", p95 > limit);
+          c.value.textContent = shown === base ? c.valueText : wait(p95, limit);
+          c.mean.textContent = trial ? "—" : c.meanText;
         });
       }
       if (fresh) {
@@ -142,8 +163,8 @@
           : `на тех же ${fresh.days} днях, что и вся страница`;
         status.textContent = `Имитация посчитана ${days}.`;
       }
-      renderSummary(fresh);
-      save.href = `${data.copyUrl}&windows=${key(windows)}`;
+      renderSummary(fresh, trial);
+      save.href = `${copyUrl}&windows=${wanted}`;
     }
 
     function render() {
@@ -151,35 +172,36 @@
       update();
     }
 
-    function renderSummary(fresh) {
-      const parts = [];
+    // Итоги в шапке: худший интервал, окно-часы, затраты; у своего
+    // расписания -- ещё и разница с текущим
+    function renderSummary(fresh, trial) {
+      mode.textContent = trial ? "ваш вариант" : "текущее расписание";
+      mode.classList.toggle("is-trial", trial);
+      let worstText;
+      let price = "…";
+      let bad = false;
       if (fresh) {
         const worst = Math.max(...fresh.hourly_p95);
         const at = fresh.hourly_p95.indexOf(worst);
-        const ok = worst <= limit;
-        parts.push(
-          `<div class="card${ok ? "" : " is-bad"}"><span class="card__value">` +
-          `${one.format(worst)}&nbsp;мин</span>худший ${unit} ` +
-          `(${labels[at]}): норматив ${ok ? "выполнен" : "нарушен"}</div>`,
-          `<div class="card"><span class="card__value">` +
-          `${whole.format(fresh.cost)}&nbsp;₽</span>затраты в день, ` +
-          `${signed(fresh.cost - fresh.base_cost, whole)}&nbsp;₽ к текущему</div>`);
+        bad = worst > limit;
+        worstText = `${wait(worst, limit)}&nbsp;мин <small>${labels[at]}</small>`;
+        price = `${whole.format(fresh.cost)}&nbsp;₽`;
+        if (trial) {
+          price += ` <small>${signed(fresh.cost - fresh.base_cost, whole)}</small>`;
+        }
       } else {
-        const worst = Math.max(...windows.map((_, k) => estimateAt(k)));
-        const text = Number.isFinite(worst)
-          ? `≈&nbsp;${one.format(worst)}&nbsp;мин` : "очередь растёт";
-        parts.push(
-          `<div class="card is-estimate"><span class="card__value">${text}` +
-          `</span>худший ${unit} по формуле Эрланга (без переноса ` +
-          "очереди)</div>",
-          '<div class="card is-estimate"><span class="card__value">…' +
-          "</span>затраты в день — после имитации</div>");
+        const estimate = Math.max(...windows.map((_, k) => estimateAt(k)));
+        worstText = Number.isFinite(estimate)
+          ? `≈&nbsp;${one.format(estimate)}&nbsp;мин` : "очередь растёт";
       }
-      parts.push(
-        `<div class="card"><span class="card__value">` +
-        `${one.format((sum(windows) * slot) / 60)}` +
-        `</span>окно-часов (сейчас ${one.format(before)})</div>`);
-      summary.innerHTML = parts.join("");
+      worstBox.innerHTML = worstText;
+      worstBox.classList.toggle("is-bad", bad);
+      worstBox.classList.toggle("is-estimate", !fresh);
+      costBox.innerHTML = price;
+      costBox.classList.toggle("is-estimate", !fresh);
+      const hours = hoursFormat.format((sum(windows) * slot) / 60);
+      hoursBox.innerHTML = trial && hours !== nowHours
+        ? `${hours} <small>сейчас ${nowHours}</small>` : hours;
     }
 
     // ---------- Расчёт на сервере ----------
@@ -256,7 +278,7 @@
     chart.addEventListener("pointerdown", (event) => {
       // Только основная кнопка: правый клик -- контекстное меню
       if (event.button !== 0 || !event.isPrimary) return;
-      const slider = event.target.closest(".sandbox__slider");
+      const slider = event.target.closest(".daychart__slider");
       if (!slider) return;
       boxes = columns.map((c) => c.slider.getBoundingClientRect());
       cellsBox = columns[0].slots.getBoundingClientRect();
@@ -301,15 +323,18 @@
     role("erlang").addEventListener("click", () =>
       apply(erlangSchedule(arrivals, slot, service, limit, room)));
     role("live").addEventListener("click", () => {
-      const same = key(windows) === key(current);
+      const same = key(windows) === currentKey;
       document.dispatchEvent(new CustomEvent("live:trial", {
         detail: { windows: same ? null : windows.slice() },
       }));
     });
 
-    section.hidden = false;
+    section.querySelectorAll("[data-js]").forEach((element) => {
+      element.hidden = false;
+    });
+    section.classList.add("is-live");
     render();
   }
 
-  document.querySelectorAll("section.sandbox[data-try-url]").forEach(setup);
+  document.querySelectorAll("section.daychart[data-try-url]").forEach(setup);
 })();

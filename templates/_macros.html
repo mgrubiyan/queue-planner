@@ -40,8 +40,7 @@
    p95 -- 95-й процентиль ожидания, limit -- норматив; остальные строки
    (клиенты, сотрудники на смене, среднее ожидание, погрешность) --
    по желанию. #}
-{% macro day_table(labels, windows, room, p95, limit, customers=none,
-                   staff=none, mean=none, cis=none) %}
+{% macro day_table(labels, windows, room, p95, limit, customers=none) %}
   <div class="day-wrap">
     <table class="day">
       <thead>
@@ -75,22 +74,10 @@
             </td>
           {% endfor %}
         </tr>
-        {% if staff %}
-          <tr>
-            <th scope="row">На смене</th>
-            {% for n in staff %}<td>{{ n }}</td>{% endfor %}
-          </tr>
-        {% endif %}
-        {% if mean %}
-          <tr>
-            <th scope="row">Среднее ожидание, мин</th>
-            {% for m in mean %}<td>{{ m|num }}</td>{% endfor %}
-          </tr>
-        {% endif %}
         <tr>
           <th scope="row">95&nbsp;% ждут ≤, мин</th>
           {% for v in p95 %}
-            <td><span class="chip chip--{{ 'bad' if v > limit else 'ok' }}">{{ v|wait(limit) }}{% if cis %}{{ error_margin(cis[loop.index0]) }}{% endif %}</span></td>
+            <td><span class="chip chip--{{ 'bad' if v > limit else 'ok' }}">{{ v|wait(limit) }}</span></td>
           {% endfor %}
         </tr>
       </tbody>

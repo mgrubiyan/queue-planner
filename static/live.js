@@ -335,7 +335,7 @@
     let colors = readColors();
     let dpr = 1;
     let started = false;
-    let trial = null;  // окна с ползунков «Попробуйте сами» или null
+    let trial = null;  // окна с ползунков «По часам» или null
     let loads = 0;     // номер последней загрузки дня
     let raf = 0;
     let width = 0;
