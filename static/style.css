@@ -469,11 +469,13 @@ h3 { color: var(--ink); }
    Таблица «вывернута»: часы -- столбцы, показатели -- строки. Так день
    читается слева направо, как расписание; на узком экране таблица
    прокручивается, а названия строк остаются на месте. */
+/* relative: скрытые подписи (.sr-only) в ячейках прокручиваются вместе
+   с таблицей, а не растягивают страницу вбок */
 .day-wrap {
-  overflow-x: auto; background: var(--surface); border: 1px solid var(--line);
+  position: relative; overflow-x: auto; background: var(--surface); border: 1px solid var(--line);
   border-radius: var(--radius); padding: 14px 12px 10px; box-shadow: var(--shadow);
 }
-.example .day-wrap { border: 0; padding: 0; border-radius: 0; box-shadow: none; }
+.panel .day-wrap { border: 0; padding: 0; border-radius: 0; box-shadow: none; }
 .day { width: 100%; border-collapse: separate; border-spacing: 4px 0; }
 .day th, .day td { font-variant-numeric: tabular-nums; }
 .day thead th {
@@ -510,7 +512,6 @@ h3 { color: var(--ink); }
   min-height: 42px; padding: 4px 6px; border-radius: 8px;
   font-size: 14px; font-weight: 700; line-height: 1.15;
 }
-.chip .ci { display: block; margin: 0; font-size: 11px; font-weight: 500; color: inherit; opacity: 0.85; }
 .chip--ok { background: var(--ok-soft); color: var(--ok); }
 .chip--bad { background: var(--bad-chip); color: var(--bad); }
 .day-note { margin: 10px 0 0; font-size: 13px; color: var(--muted); }
@@ -548,10 +549,10 @@ h3 { color: var(--ink); }
   margin: 0; padding: 4px 24px; background: var(--surface);
   border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow);
 }
-.params dt, .params dd { margin: 0; padding: 10px 0; border-bottom: 1px solid var(--line-soft); }
+.params dt, .params dd { margin: 0; padding: 10px 0; border-top: 1px solid var(--line-soft); }
 .params dt { color: var(--muted); font-size: 14px; }
 .params dd { font-variant-numeric: tabular-nums; }
-.params dt:last-of-type, .params dd:last-of-type { border-bottom: 0; }
+.params dt:first-of-type, .params dd:first-of-type { border-top: 0; }
 .panel .params { padding: 0; border: 0; border-radius: 0; box-shadow: none; }
 
 /* ---------- Графики ---------- */
@@ -617,7 +618,7 @@ h3 { color: var(--ink); }
 /* «По часам»: таблица-график. Столбики и клетки рисует шаблон,
    static/sandbox.js делает клетки ползунками (.is-live) и показывает
    чужое расписание (.is-trial: погрешности и среднего у него нет). */
-.daychart { display: flex; flex-direction: column; gap: 14px; scroll-margin-top: 16px; }
+.daychart { display: flex; flex-direction: column; gap: 14px; }
 .daychart__head {
   display: flex; flex-wrap: wrap; align-items: flex-start;
   justify-content: space-between; gap: 12px 28px;
@@ -635,17 +636,12 @@ h3 { color: var(--ink); }
 .daychart__stats dt { font-size: 13px; color: var(--muted); }
 .daychart__stats dd {
   margin: 2px 0 0; font-size: 22px; font-weight: 700; color: var(--ink);
-  white-space: nowrap;
+  white-space: nowrap; font-variant-numeric: tabular-nums;
 }
 .daychart__stats small { font-size: 13px; font-weight: 500; color: var(--muted); }
 .daychart__stats dd.is-bad { color: var(--bad-text); }
 .daychart__stats dd.is-estimate { color: var(--muted); }
-/* relative: скрытые подписи (.sr-only) прокручиваются вместе с таблицей,
-   а не растягивают страницу вбок */
-.daychart .day-wrap {
-  position: relative; padding: 0; border: 0; border-radius: 0; box-shadow: none;
-  user-select: none; -webkit-user-select: none;
-}
+.daychart .day-wrap { user-select: none; -webkit-user-select: none; }
 .daychart .day tbody th { width: 128px; }
 .daychart__bars-row td { vertical-align: bottom; padding-bottom: 8px; }
 .daychart__bars { position: relative; height: 150px; margin: 0 2px; }
@@ -660,18 +656,19 @@ h3 { color: var(--ink); }
   transform-origin: bottom;
   /* Столбики один раз вырастают при открытии страницы, по очереди */
   transition: height 220ms var(--ease-out), opacity 150ms ease,
-              transform 600ms var(--ease-out) calc(var(--k, 0) * 35ms);
+              transform 600ms var(--ease-out) min(calc(var(--k, 0) * 35ms), 400ms);
 }
 @starting-style {
   .daychart__sim { transform: scaleY(0); }
 }
 .daychart__sim.is-bad { background: var(--bad-fill); }
 .daychart__wrap.is-stale .daychart__sim { opacity: 0.3; }
+.daychart__wrap.is-stale .daychart__val { opacity: 0.5; }
 .daychart__ci {
   left: 50%; width: 2px; margin-left: -1px; border-radius: 1px;
   background: var(--ink); opacity: 0.5;
 }
-.daychart.is-trial .daychart__ci { display: none; }
+.daychart.is-trial .daychart__ci, .daychart.is-trial .daychart__ci-text { display: none; }
 .daychart__erl {
   display: none; height: 0; left: 8%; right: 8%;
   border: 1.5px dashed var(--muted); border-bottom: 0; border-radius: 4px 4px 0 0;
@@ -700,19 +697,19 @@ h3 { color: var(--ink); }
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
   gap: 8px 20px; padding-top: 12px; border-top: 1px solid var(--line-soft); font-size: 14px;
 }
-.sandbox__legend {
+.daychart__legend {
   display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0;
   font-size: 13px; color: var(--muted);
 }
-.sandbox__key {
+.daychart__key {
   display: inline-block; width: 14px; height: 10px; margin-right: 6px;
   vertical-align: -1px; border-radius: 2px;
 }
-.sandbox__key--sim { background: var(--ok-fill); }
-.sandbox__key--bad { background: var(--bad-fill); }
-.sandbox__key--erl { border: 1.5px dashed var(--muted); }
-.sandbox__key--limit { height: 0; border-top: 1.5px dashed var(--bad-fill); vertical-align: 3px; }
-.sandbox__status { min-height: 1.4em; margin: 0; font-size: 14px; color: var(--muted); }
+.daychart__key--sim { background: var(--ok-fill); }
+.daychart__key--bad { background: var(--bad-fill); }
+.daychart__key--erl { border: 1.5px dashed var(--muted); }
+.daychart__key--limit { height: 0; border-top: 1.5px dashed var(--bad-fill); vertical-align: 3px; }
+.daychart__status { min-height: 1.4em; margin: 0; font-size: 14px; color: var(--muted); }
 @media (prefers-reduced-motion: reduce) {
   .daychart__sim, .daychart__erl { transition: none; }
 }
@@ -750,7 +747,7 @@ section[id], h2[id] { scroll-margin-top: 16px; }
 .about h2 { margin-top: 0; }
 @media (min-width: 1100px) {
   .about .params { grid-template-columns: repeat(2, minmax(160px, max-content) minmax(0, 1fr)); }
-  .about .params dt:nth-last-of-type(-n+2), .about .params dd:nth-last-of-type(-n+2) { border-bottom: 0; }
+  .about .params dt:nth-of-type(-n+2), .about .params dd:nth-of-type(-n+2) { border-top: 0; }
 }
 .method .chart-wrap { margin: 0 0 20px; }
 
@@ -1194,8 +1191,8 @@ section[id], h2[id] { scroll-margin-top: 16px; }
      он остаётся крупным и прокручивается по горизонтали, как таблицы. */
   .chart-wrap { overflow-x: auto; padding: 8px; }
   .chart-wrap .chart { width: 720px; max-width: none; }
-  /* Узкие графики «Почему так» помещаются в экран и так */
-  .why__charts .chart-wrap .chart { width: 100%; }
+  /* Узкие графики (charts.SIDE_WIDTH) помещаются в экран и так */
+  .chart-wrap .chart--narrow { width: 100%; }
   .plan { padding: 20px 16px; }
   .plan__steps { gap: 4px; font-size: 13px; line-height: 1.35; }
   /* Строка хода подбора -- до трёх строк, место под неё постоянное,

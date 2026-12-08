@@ -179,7 +179,7 @@
      (с погрешностью), клетки -- окна. static/sandbox.js делает клетки
      ползунками: пока тянут -- контур по формуле Эрланга C, когда
      отпустили -- имитация на тех же клиентах (/scenarios/<id>/try.json).
-     Шкала столбиков -- до трёх нормативов (SCALE в sandbox.js). #}
+     Шкала столбиков -- до трёх нормативов; sandbox.js берёт её из data-top. #}
   {% set top = limit * 3 %}
   {% set room = scenario.max_windows %}
   {% set cell = [5, [14, (150 // room) - 3]|min]|max %}
@@ -188,7 +188,6 @@
   {% set on_shift = scenario.staff_on_shift %}
   <section class="panel daychart" id="hours" aria-labelledby="hours-title"
            data-try-url="{{ url_for('main.try_schedule', scenario_id=scenario.id) }}"
-           data-copy-url="{{ url_for('main.create', copy=scenario.id) }}"
            data-arrivals='{{ scenario.arrivals|tojson }}'
            data-windows='{{ scenario.windows|tojson }}'
            data-labels='{{ scenario.hour_labels|tojson }}'
@@ -196,6 +195,7 @@
            data-service="{{ scenario.mean_service }}"
            data-room="{{ room }}"
            data-limit="{{ limit }}"
+           data-top="{{ top }}"
            data-days="{{ scenario.days }}"
            data-cost="{{ run.cost_per_day }}"
            data-p95='{{ p95s|tojson }}'>
@@ -227,7 +227,7 @@
 
     <div class="day-wrap daychart__wrap" data-role="chart"
          style="--cell: {{ cell }}px; --limit-at: {{ (100 * limit / top)|round(2) }}%">
-      <table class="day daychart__table">
+      <table class="day">
         <thead>
           <tr>
             <th scope="col"><span class="sr-only">Показатель</span></th>
@@ -253,7 +253,7 @@
                   <i class="daychart__erl"></i>
                   <span class="daychart__val{{ ' is-bad' if bad }}">{{ v|wait(limit) }}</span>
                 </div>
-                {% if cis %}<span class="sr-only">{{ error_margin(cis[loop.index0]) }}</span>{% endif %}
+                <span class="sr-only daychart__ci-text">{{ error_margin(margin) }}</span>
               </td>
             {% endfor %}
           </tr>
@@ -289,16 +289,16 @@
     </div>
 
     <div class="daychart__foot">
-      <p class="sandbox__legend" aria-hidden="true">
-        <span><i class="sandbox__key sandbox__key--sim"></i>имитация, {{ scenario.days }}&nbsp;дней</span>
-        <span><i class="sandbox__key sandbox__key--bad"></i>норматив нарушен</span>
-        <span data-js hidden><i class="sandbox__key sandbox__key--erl"></i>по формуле Эрланга</span>
-        <span><i class="sandbox__key sandbox__key--limit"></i>норматив {{ limit|num }}&nbsp;мин</span>
+      <p class="daychart__legend" aria-hidden="true">
+        <span><i class="daychart__key daychart__key--sim"></i>имитация, {{ scenario.days }}&nbsp;дней</span>
+        <span><i class="daychart__key daychart__key--bad"></i>норматив нарушен</span>
+        <span data-js hidden><i class="daychart__key daychart__key--erl"></i>по формуле Эрланга</span>
+        <span><i class="daychart__key daychart__key--limit"></i>норматив {{ limit|num }}&nbsp;мин</span>
       </p>
       <a href="{{ url_for('main.export', scenario_id=scenario.id) }}" download>Скачать таблицу (CSV для Excel)</a>
     </div>
-    <p class="sandbox__status" data-role="status" aria-live="polite" data-js hidden></p>
-    <div class="actions sandbox__actions" data-js hidden>
+    <p class="daychart__status" data-role="status" aria-live="polite" data-js hidden></p>
+    <div class="actions" data-js hidden>
       <button class="btn" type="button" data-role="reset">Как сейчас</button>
       <button class="btn" type="button" data-role="erlang"
               title="В каждом интервале — наименьшее число окон, при котором норматив выполнен по формуле">Окна по Эрлангу</button>
@@ -397,9 +397,9 @@
         <p class="day-note" data-role="note"></p>
       </section>
       <div class="split__side why__charts">
-        <div class="chart-wrap"><img class="chart" src="data:image/svg+xml;base64,{{ images.queue }}" alt="Длина очереди в течение дня"></div>
+        <div class="chart-wrap"><img class="chart chart--narrow" src="data:image/svg+xml;base64,{{ images.queue }}" alt="Длина очереди в течение дня"></div>
         {% if images.histogram %}
-          <div class="chart-wrap"><img class="chart" src="data:image/svg+xml;base64,{{ images.histogram }}" alt="Распределение ожидания"></div>
+          <div class="chart-wrap"><img class="chart chart--narrow" src="data:image/svg+xml;base64,{{ images.histogram }}" alt="Распределение ожидания"></div>
         {% endif %}
       </div>
     </div>
