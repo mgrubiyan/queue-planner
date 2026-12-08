@@ -10,8 +10,19 @@
     'stroke="currentColor" stroke-width="2" stroke-linecap="round" ' +
     'stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
 
+  const FADE = { duration: 200, easing: "cubic-bezier(0.23, 1, 0.32, 1)" };
+
   function setOpen(section, open) {
+    const opening = open && section.classList.contains("is-folded");
     section.classList.toggle("is-folded", !open);
+    // Раскрытый раздел проявляется, свёрнутый исчезает сразу
+    if (opening) {
+      for (const child of section.children) {
+        if (!child.querySelector(".fold__btn")) {
+          child.animate({ opacity: [0, 1] }, FADE);
+        }
+      }
+    }
     section.querySelector(".fold__btn").setAttribute("aria-expanded", String(open));
   }
 

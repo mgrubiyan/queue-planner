@@ -158,9 +158,10 @@
         });
       }
       if (fresh) {
+        const on = (n) => `${n} ${plural(n, ["дне", "днях", "днях"])}`;
         const days = fresh.days < pageDays
-          ? `на ${fresh.days} днях (страница — на ${pageDays}: сценарий большой)`
-          : `на тех же ${fresh.days} днях, что и вся страница`;
+          ? `на ${on(fresh.days)} (страница — на ${pageDays}: сценарий большой)`
+          : `на тех же ${on(fresh.days)}, что и вся страница`;
         status.textContent = `Имитация посчитана ${days}.`;
       }
       renderSummary(fresh, trial);
@@ -268,6 +269,10 @@
     // Положение столбиков меряется один раз, при нажатии.
     let boxes = null;  // прямоугольники столбиков, пока тянут
     let cellsBox = null;
+    function measure() {
+      boxes = columns.map((c) => c.slider.getBoundingClientRect());
+      cellsBox = columns[0].slots.getBoundingClientRect();
+    }
     function drag(event) {
       const x = event.clientX;
       const k = boxes.findIndex((b) => x >= b.left - 2 && x <= b.right + 2);
@@ -275,13 +280,19 @@
       const fromBottom = (cellsBox.bottom - event.clientY) / cellsBox.height;
       if (set(k, Math.ceil(fromBottom * room))) update();
     }
+    // Палец (и перо): свайп по клеткам прокручивает страницу, как везде,
+    // а окна меняет нажатие на клетку. Тянуть можно только мышью.
+    let tap = null;
     chart.addEventListener("pointerdown", (event) => {
       // Только основная кнопка: правый клик -- контекстное меню
       if (event.button !== 0 || !event.isPrimary) return;
       const slider = event.target.closest(".daychart__slider");
       if (!slider) return;
-      boxes = columns.map((c) => c.slider.getBoundingClientRect());
-      cellsBox = columns[0].slots.getBoundingClientRect();
+      if (event.pointerType !== "mouse") {
+        tap = { x: event.clientX, y: event.clientY, slider };
+        return;
+      }
+      measure();
       chart.setPointerCapture(event.pointerId);
       slider.focus({ preventScroll: true });
       drag(event);
@@ -290,6 +301,18 @@
     chart.addEventListener("pointermove", (event) => {
       if (boxes) drag(event);
     });
+    chart.addEventListener("pointerup", (event) => {
+      const start = tap;
+      tap = null;
+      if (!start || event.target.closest(".daychart__slider") !== start.slider ||
+          Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10) return;
+      measure();
+      drag(event);
+      boxes = null;
+      request();
+    });
+    // Браузер забрал касание под прокрутку -- это не нажатие
+    chart.addEventListener("pointercancel", () => { tap = null; });
     // Захват снимается сам: кнопку отпустили или касание отменено
     chart.addEventListener("lostpointercapture", () => {
       if (!boxes) return;
@@ -334,6 +357,16 @@
     });
     section.classList.add("is-live");
     render();
+    // Таблица шире экрана (телефон, шаг 15 мин): худший интервал --
+    // посередине, а не за краем
+    // (после отрисовки: замер не задерживает первый кадр)
+    requestAnimationFrame(() => {
+      if (chart.scrollWidth <= chart.clientWidth) return;
+      const at = base.hourly_p95.indexOf(Math.max(...base.hourly_p95));
+      const cell = columns[at].slider.getBoundingClientRect();
+      const box = chart.getBoundingClientRect();
+      chart.scrollLeft += cell.left - box.left - (box.width - cell.width) / 2;
+    });
   }
 
   document.querySelectorAll("section.daychart[data-try-url]").forEach(setup);

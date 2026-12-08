@@ -21,7 +21,7 @@
   const IN_HOURS = ["часе", "часах", "часах"]; // «в 1 часе», «в 5 часах»
   const IN_SLOTS = ["интервале", "интервалах", "интервалах"];
   const NETWORK_ERROR = "Связь с сервером прервалась. Можно подобрать " +
-                        "расписание без окна прогресса.";
+                        "расписание без индикатора хода.";
   // Связь оборвалась на шаге сохранения: сервер мог успеть сохранить
   // результат, а мог и не успеть. Повторный подбор в первом случае создал
   // бы второй такой же сценарий, поэтому сначала -- список сценариев.
@@ -36,7 +36,7 @@
 
   function setup(form) {
     const dialog = document.getElementById(form.dataset.plan);
-    // requestSubmit нужен кнопке «Подобрать без окна прогресса»
+    // requestSubmit нужен кнопке «Подобрать без индикатора»
     // (в Safari он появился позже, чем остальное).
     if (!dialog || typeof dialog.showModal !== "function" ||
         typeof form.requestSubmit !== "function" ||
@@ -67,7 +67,7 @@
     let run = null; // текущий запуск подбора
 
     form.addEventListener("submit", (event) => {
-      // data-plan снимается кнопкой «Подобрать без окна прогресса»:
+      // data-plan снимается кнопкой «Подобрать без индикатора»:
       // тогда форму отправляет браузер, а кнопку оформляет busy.js.
       if (event.defaultPrevented || !form.dataset.plan) return;
       event.preventDefault();
@@ -356,7 +356,7 @@
       ui.cancel.textContent = "Закрыть";
       ui.cancel.disabled = false;
       if (kind === "plain") {
-        extraButton("Подобрать без окна прогресса", () => {
+        extraButton("Подобрать без индикатора", () => {
           stop();
           dialog.close();
           delete form.dataset.plan;

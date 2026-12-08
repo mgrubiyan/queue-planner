@@ -55,7 +55,7 @@
          data-max-windows="{{ max_windows }}" hidden>
       <div class="hours__errors" data-role="errors" role="alert"></div>
       <div class="hours__tools">
-        <button class="btn btn--small" type="button" data-role="erlang">Окна по формуле Эрланга</button>
+        <button class="btn btn--small" type="button" data-role="erlang">Окна по Эрлангу</button>
         {# Шаблон перераспределяет тех же клиентов за день по интервалам #}
         <select class="hours__preset" data-role="preset" aria-label="Форма потока: перераспределить клиентов за день">
           <option value="">Форма потока…</option>
@@ -90,7 +90,7 @@
       <p class="hours__totals" data-role="totals"></p>
       <p class="hint hours__legend">Нагрузка — доля времени, когда окна
         заняты. С&nbsp;100&nbsp;% очередь растёт весь интервал и переходит
-        в следующий. «Окна по формуле Эрланга» считает каждую строку отдельно,
+        в следующий. «Окна по Эрлангу» считает каждую строку отдельно,
         без очереди из соседних и для экспоненциального времени
         обслуживания (при меньшем разбросе окон получится с запасом): это
         быстрый ориентир, а точное расписание после сохранения найдёт
