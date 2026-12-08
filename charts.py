@@ -29,9 +29,9 @@ from services import QUEUE_TAIL
 MEAN_COLOR = "#b9cbea"
 P95_COLOR = "#1f5fad"
 LIMIT_COLOR = "#d9590b"
-TEXT_COLOR = "#1a2333"
-MUTED_COLOR = "#556070"
-BORDER_COLOR = "#c5ccd6"
+TEXT_COLOR = "#29241e"
+MUTED_COLOR = "#6a6256"
+BORDER_COLOR = "#cdc5b5"
 # Цвета, которые matplotlib берёт сам: подписи легенды и общий заголовок
 # (чёрный), фон и рамка легенды.
 DEFAULT_TEXT = "#000000"
@@ -49,12 +49,12 @@ SIDE_HEIGHT = 3.4
 # цвета, записанные matplotlib в атрибутах style. Фон у SVG прозрачный,
 # его даёт панель .chart-wrap -- светлая или тёмная, как вся страница.
 DARK_COLORS = {
-    TEXT_COLOR: "#dde3ec",
-    DEFAULT_TEXT: "#dde3ec",
-    MUTED_COLOR: "#8f9bac",
-    BORDER_COLOR: "#3b475a",
-    LEGEND_EDGE: "#3b475a",
-    LEGEND_BG: "#151d29",
+    TEXT_COLOR: "#e7e1d6",
+    DEFAULT_TEXT: "#e7e1d6",
+    MUTED_COLOR: "#a1988a",
+    BORDER_COLOR: "#4a443a",
+    LEGEND_EDGE: "#4a443a",
+    LEGEND_BG: "#1b1814",
     P95_COLOR: "#7fb0f0",   # светлее среднего, как в светлой теме -- темнее
     MEAN_COLOR: "#34507a",
     LIMIT_COLOR: "#f07a33",

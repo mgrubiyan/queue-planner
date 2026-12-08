@@ -40,6 +40,26 @@
    p95 -- 95-й процентиль ожидания, limit -- норматив; остальные строки
    (клиенты, сотрудники на смене, среднее ожидание, погрешность) --
    по желанию. #}
+{# Маленький график без осей для показателя дня: значения по часам
+   (интервалам), линия с заливкой. Для экранной читалки и подсказки --
+   то же словами: «<what>: от <min> до <max><unit>». Из одного значения
+   линии не выйдет -- тогда ничего. #}
+{% macro sparkline(values, what, unit="") -%}
+  {%- if values|length > 1 -%}
+  {%- set top = values|max or 1 -%}
+  {%- set label = what ~ ": от " ~ (values|min)|num ~ " до " ~ (values|max)|num ~ unit -%}
+  {%- set step = 100 / (values|length - 1) -%}
+  {%- set points -%}
+    {%- for v in values %}{{ (loop.index0 * step)|round(2) }},{{ (29 - 26 * v / top)|round(2) }} {% endfor -%}
+  {%- endset -%}
+  <svg class="spark" viewBox="0 0 100 30" preserveAspectRatio="none" role="img" aria-label="{{ label }}">
+    <title>{{ label }}</title>
+    <polygon class="spark__area" points="0,30 {{ points }}100,30"/>
+    <polyline class="spark__line" points="{{ points }}"/>
+  </svg>
+  {%- endif -%}
+{%- endmacro %}
+
 {% macro day_table(labels, windows, room, p95, limit, customers=none) %}
   <div class="day-wrap">
     <table class="day">

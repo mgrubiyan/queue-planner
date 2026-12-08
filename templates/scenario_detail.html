@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import error_margin, plural, signed %}
+{% from "_macros.html" import error_margin, plural, signed, sparkline %}
 {% block title %}{{ scenario.name }}{% endblock %}
 {# Страница результатов шире остальных: итог, графики и таблицы стоят
    в два столбца #}
@@ -73,56 +73,49 @@
     <a href="#about">Параметры и метод</a>
   </nav>
 
-  {# ---------- Итог: вердикт и главные показатели дня ---------- #}
+  {# ---------- Итог: вывод одной фразой, шкала, показатели дня ----------
+     Остальные показатели -- в «Сотрудники и затраты» #}
+  {% set customers = details.hourly|map(attribute='customers')|list %}
+  {% set means = details.hourly|map(attribute='mean_wait')|list %}
   {# Шкала: худший час и норматив в одном масштабе, с запасом справа #}
   {% set scale = ([worst, limit]|max * 1.25) or 1 %}
   {% set value_pos = (100 * worst / scale)|round(1) %}
   {% set limit_pos = (100 * limit / scale)|round(1) %}
-  <div class="split">
-  <section class="split__main verdict verdict--main verdict--{{ 'ok' if ok else 'bad' }}" aria-label="Итог по нормативу">
-    <div>
-      <p class="verdict__status">
-        {% if ok %}
-          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#1f5fad"/><path d="M7 12.5l3.2 3.2L17 9" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          Норматив выполнен
-        {% else %}
-          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#e8661c"/><path d="M12 6.5v7M12 17.2v.3" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/></svg>
-          Норматив нарушен
+  {% set worst_at %}{% if worst_i is not none %} <span class="nowrap">({{ scenario.hour_labels[worst_i] }})</span>{% endif %}{% endset %}
+  <section class="summary summary--{{ 'ok' if ok else 'bad' }}" aria-label="Итог по нормативу">
+    <p class="summary__status">
+      {% if ok %}
+        <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#1f5fad"/><path d="M7 12.5l3.2 3.2L17 9" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Норматив выполнен
+      {% else %}
+        <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#e8661c"/><path d="M12 6.5v7M12 17.2v.3" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/></svg>
+        Норматив нарушен
+      {% endif %}
+    </p>
+    <p class="summary__headline">
+      Окон {{ 'хватает: даже' if ok else 'не хватает:' }} в худший {{ scenario.unit }}{{ worst_at }}
+      95&nbsp;% клиентов ждут {{ 'не дольше' if ok else 'до' }} {{ worst|wait(limit) }}&nbsp;мин
+      при нормативе {{ limit|num }}&nbsp;мин
+    </p>
+    {# Пояснение: результат в пределах погрешности; кнопка подбора есть
+       только у неподобранного сценария #}
+    {% set close = run.near_limit() %}
+    {% if close or not (ok or plan) %}
+      <p class="summary__text">
+        {% if close and ok %}
+          Запас до норматива меньше погрешности моделирования
+          (±&nbsp;{{ run.worst_hour_ci|num }} мин){% if plan and not plan.shortage %}; подбор проверял это
+          расписание и на второй, независимой выборке клиентов — норматив
+          выполнен и там.{% else %}: на другой выборке
+          клиентов норматив может оказаться нарушен.{% endif %}
+        {% elif close %}
+          Превышение меньше погрешности моделирования
+          (±&nbsp;{{ run.worst_hour_ci|num }} мин) — результат на границе
+          норматива.
         {% endif %}
+        {% if not (ok or plan) %}Нажмите «Подобрать расписание».{% endif %}
       </p>
-      <p class="verdict__value">
-        <strong>{{ worst|wait(limit) }}&nbsp;мин</strong>
-        <span>95&nbsp;% ждут не дольше в худший {{ scenario.unit }}{% if worst_i is not none %} ({{ scenario.hour_labels[worst_i] }}){% endif %}</span>
-      </p>
-      <p class="verdict__text">
-        {% if ok %}
-          В каждый {{ scenario.unit }} 95&nbsp;% клиентов ждут не дольше норматива
-          {{ limit|num }} мин.
-          {% if run.near_limit() %}
-            {% if plan and not plan.shortage %}
-              Запас до норматива меньше погрешности моделирования
-              (±&nbsp;{{ run.worst_hour_ci|num }} мин); подбор проверял это
-              расписание и на второй, независимой выборке клиентов — норматив
-              выполнен и там.
-            {% else %}
-              Запас до норматива меньше погрешности моделирования
-              (±&nbsp;{{ run.worst_hour_ci|num }} мин): на другой выборке
-              клиентов норматив может оказаться нарушен.
-            {% endif %}
-          {% endif %}
-        {% else %}
-          В худший {{ scenario.unit }} 95&nbsp;% клиентов ждут до {{ worst|wait(limit) }} мин
-          при нормативе {{ limit|num }} мин.
-          {% if run.near_limit() %}
-            Превышение меньше погрешности моделирования
-            (±&nbsp;{{ run.worst_hour_ci|num }} мин) — результат на границе
-            норматива.
-          {% endif %}
-          {# Кнопка подбора есть только у неподобранного сценария #}
-          {% if not plan %}Нажмите «Подобрать расписание».{% endif %}
-        {% endif %}
-      </p>
-    </div>
+    {% endif %}
     <div class="gauge" aria-hidden="true">
       <div class="gauge__scale">
         <span class="gauge__value-label" style="left: {{ value_pos }}%; transform: translateX(-{{ value_pos }}%)">худший {{ scenario.unit }}: {{ worst|wait(limit) }}</span>
@@ -138,15 +131,31 @@
         <span class="gauge__limit-label" style="left: {{ limit_pos }}%; transform: translateX(-{{ limit_pos }}%)">норматив {{ limit|num }}</span>
       </div>
     </div>
+    {# Показатели дня -- в строку, через тонкие линии; под двумя --
+       как они менялись по {{ units_dat }} #}
+    <dl class="figures">
+      <div>
+        <dt>клиентов в день</dt>
+        <dd class="figures__value">{{ run.customers_per_day|num(0) }}</dd>
+        <dd>{{ sparkline(customers, "Клиентов по " ~ units_dat) }}</dd>
+      </div>
+      <div>
+        <dt>среднее ожидание</dt>
+        <dd class="figures__value"><span class="nowrap">{{ run.mean_wait|num }} мин</span> {{ error_margin(ci.mean_wait) }}</dd>
+        <dd>{{ sparkline(means, "Среднее ожидание по " ~ units_dat, " мин") }}</dd>
+      </div>
+      <div>
+        <dt>клиентов стояли в очереди</dt>
+        <dd class="figures__value"><span class="nowrap">{{ (run.p_wait * 100)|num(0) }}&nbsp;%</span> {{ error_margin(ci.p_wait, 100, 0) }}</dd>
+        <dd class="hint">остальные не ждали ни минуты</dd>
+      </div>
+      <div>
+        <dt>затраты на персонал в день</dt>
+        <dd class="figures__value">{{ run.cost_per_day|num(0) }}&nbsp;₽</dd>
+        <dd class="hint">{{ run.paid_hours|num }}&nbsp;ч оплачено</dd>
+      </div>
+    </dl>
   </section>
-  {# Остальные показатели дня -- в «Сотрудники и затраты» #}
-  <div class="split__side cards cards--2" aria-label="Главные показатели дня">
-    <div class="card"><span class="card__value">{{ run.customers_per_day|num(0) }}</span>клиентов в день</div>
-    <div class="card"><span class="card__value"><span class="nowrap">{{ run.mean_wait|num }} мин</span> {{ error_margin(ci.mean_wait) }}</span>среднее ожидание</div>
-    <div class="card"><span class="card__value"><span class="nowrap">{{ (run.p_wait * 100)|num(0) }}&nbsp;%</span> {{ error_margin(ci.p_wait, 100, 0) }}</span>клиентов стояли в очереди</div>
-    <div class="card"><span class="card__value">{{ run.cost_per_day|num(0) }}&nbsp;₽</span>затраты на персонал в день</div>
-  </div>
-  </div>
 
   {% if run.unserved_per_day > 0 %}
     <div class="verdict verdict--bad verdict--note">
@@ -184,7 +193,6 @@
   {% set room = scenario.max_windows %}
   {% set cell = [5, [14, (150 // room) - 3]|min]|max %}
   {% set cis = ci.hourly_p95 if ci else none %}
-  {% set customers = details.hourly|map(attribute='customers')|list %}
   {% set on_shift = scenario.staff_on_shift %}
   <section class="panel daychart" id="hours" aria-labelledby="hours-title"
            data-try-url="{{ url_for('main.try_schedule', scenario_id=scenario.id) }}"
@@ -202,7 +210,7 @@
     <div class="daychart__head">
       <div class="daychart__intro">
         <div class="daychart__title">
-          <h2 id="hours-title">По {{ units_dat }}</h2>
+          <h2 class="sec" id="hours-title">По {{ units_dat }}</h2>
           <span class="daychart__mode" data-role="mode" data-js hidden>текущее расписание</span>
         </div>
         <p class="daychart__lead">
@@ -282,7 +290,7 @@
           </tr>
           <tr>
             <th scope="row">Среднее ожидание, мин</th>
-            {% for h in details.hourly %}<td class="daychart__mean">{{ h.mean_wait|num }}</td>{% endfor %}
+            {% for m in means %}<td class="daychart__mean">{{ m|num }}</td>{% endfor %}
           </tr>
         </tbody>
       </table>
@@ -310,7 +318,7 @@
 
   {% if changes %}
     {% set source = plan %}
-    <h2 id="changes">Что изменил подбор</h2>
+    <h2 class="sec" id="changes">Что изменил подбор</h2>
     <p class="lead">
       Исходный сценарий —
       {% if origin %}<a href="{{ url_for('main.detail', scenario_id=origin.id) }}">«{{ source.name }}»</a>{% else %}«{{ source.name }}»{% endif %}.
@@ -349,7 +357,7 @@
 
   {# ---------- Почему так: один день по минутам и все дни разом ---------- #}
   <section class="why" id="why" aria-labelledby="why-title">
-    <h2 id="why-title">Почему так</h2>
+    <h2 class="sec" id="why-title">Почему так</h2>
     <div class="split">
       {# Анимация одного дня (static/live.js). Без JavaScript блок скрыт:
          показывать в нём нечего. #}
@@ -397,9 +405,21 @@
         <p class="day-note" data-role="note"></p>
       </section>
       <div class="split__side why__charts">
-        <div class="chart-wrap"><img class="chart chart--narrow" src="data:image/svg+xml;base64,{{ images.queue }}" alt="Длина очереди в течение дня"></div>
+        {# Подписи -- факты из тех же данных, что и графики #}
+        {% set queue = details.queue %}
+        {% set peak = queue|max %}
+        {% set peak_at = scenario.start_minute + queue.index(peak) if peak > 0 else 0 %}
+        <figure class="chart-wrap">
+          <figcaption class="chart__caption"><b>Очередь за день</b>, в среднем человек:
+            {% if peak > 0 %}больше всего — {{ peak|num }} в {{ '%02d:%02d'|format(peak_at // 60 % 24, peak_at % 60) }}.{% else %}очередь не возникала.{% endif %}</figcaption>
+          <img class="chart chart--narrow" src="data:image/svg+xml;base64,{{ images.queue }}" alt="Длина очереди в течение дня">
+        </figure>
         {% if images.histogram %}
-          <div class="chart-wrap"><img class="chart chart--narrow" src="data:image/svg+xml;base64,{{ images.histogram }}" alt="Распределение ожидания"></div>
+          <figure class="chart-wrap">
+            <figcaption class="chart__caption"><b>Сколько ждали</b>, % клиентов:
+              {{ ((1 - run.p_wait) * 100)|num(0) }}&nbsp;% не ждали вовсе{% if run.p95_wait > 0 %}, каждый двадцатый ждал дольше {{ run.p95_wait|num }}&nbsp;мин{% endif %}.</figcaption>
+            <img class="chart chart--narrow" src="data:image/svg+xml;base64,{{ images.histogram }}" alt="Распределение ожидания">
+          </figure>
         {% endif %}
       </div>
     </div>
@@ -407,7 +427,7 @@
 
   {# ---------- Сотрудники и затраты ---------- #}
   <section id="staff" aria-labelledby="staff-title">
-    <h2 id="staff-title">Сотрудники и затраты</h2>
+    <h2 class="sec" id="staff-title">Сотрудники и затраты</h2>
     <div class="split">
       <div class="split__main panel staff">
         {% if scenario.shift_slots > 1 %}
@@ -467,7 +487,7 @@
 {# ---------- Параметры и метод ---------- #}
 <div class="about" id="about">
 <section aria-labelledby="params-title">
-<h2 id="params-title">Параметры</h2>
+<h2 class="sec" id="params-title">Параметры</h2>
 <dl class="params">
   <dt>Часы работы</dt><dd>{{ scenario.time_range }}</dd>
   {% if scenario.hourly %}
