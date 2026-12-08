@@ -19,7 +19,8 @@
 }
 /* PT Serif Bold (SIL Open Font License, static/fonts/OFL-PTSerif.txt):
    заголовки и крупные числа. Два файла -- кириллица и латиница, браузер
-   грузит только нужный; знака ₽ в шрифте нет, его берёт Golos Text. */
+   грузит только нужные (цифры -- в латинском); знака ₽ в шрифте нет,
+   его берёт Golos Text. */
 @font-face {
   font-family: "PT Serif";
   src: url("fonts/pt-serif-700-cyrillic.woff2") format("woff2");
@@ -72,7 +73,6 @@
   --on-ink: #ffffff;
   --field: #fffdf9;        /* поля ввода */
   --field-bad: #fffaf6;    /* поле с ошибкой */
-  --ok-bg: #f5f9fe;        /* вердикт «норматив выполнен» */
   --track: #ebe4d7;        /* дорожка шкалы */
   --track-bad: #f1e3d8;
   --bar: #d8d0c1;          /* столбики потока */
@@ -80,7 +80,8 @@
   --tile: #1d1a15;         /* плашка с кодом ошибки */
   /* Подложка графиков; сами SVG прозрачные и следуют теме */
   --chart-bg: var(--surface);
-  /* Заголовки и крупные числа */
+  /* Текст и заголовки с крупными числами */
+  --sans: "Golos Text", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --serif: "PT Serif", "Golos Text", Georgia, serif;
   color-scheme: light dark;
 
@@ -127,7 +128,6 @@
     --on-ink: #13110d;
     --field: #16140f;
     --field-bad: #2a1a12;
-    --ok-bg: #121e30;
     --track: #352f27;
     --track-bad: #3b2a21;
     --bar: #4b453b;
@@ -142,7 +142,7 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font: 15px/1.55 "Golos Text", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font: 15px/1.55 var(--sans);
   -webkit-text-size-adjust: 100%;
 }
 
@@ -286,12 +286,11 @@ h3 { color: var(--ink); }
 .flash--undo form { margin: 0; }
 .flash--undo .btn { min-height: 36px; background: var(--surface); color: var(--ok-dark); border-color: var(--ok-line); }
 
-/* Итог по нормативу: статус, худший час крупно, шкала до норматива */
+/* Плашка-предупреждение под итогом */
 .verdict {
   margin: 0 0 16px; padding: 14px 18px; border-radius: var(--radius);
   border: 1px solid transparent;
 }
-.verdict--ok { background: var(--ok-bg); border-color: var(--ok-line); }
 .verdict--bad { background: var(--bad-soft); border-color: var(--bad-line); }
 /* Короткое предупреждение: значок «!» слева */
 .verdict--note {
@@ -303,18 +302,18 @@ h3 { color: var(--ink); }
   display: grid; place-items: center;
   background: var(--bad-fill); color: #fff; font-size: 13px; font-weight: 800;
 }
-.verdict__status {
-  display: flex; align-items: center; gap: 8px; margin: 0;
-  font-size: 14px; font-weight: 700;
-}
-.verdict__status svg { flex: none; }
-.summary--ok .verdict__status { color: var(--ok); }
-.summary--bad .verdict__status { color: var(--bad); }
-.verdict__text { margin: 0; color: var(--text-2); font-size: 14px; max-width: 62ch; }
-
 /* Итог сценария как начало отчёта: статус, вывод одной фразой
-   крупно с засечками, шкала, строка показателей между линиями */
+   крупно с засечками, шкала, строка показателей между линиями.
+   --state -- цвет исхода для статуса и шкалы. */
 .summary { display: flex; flex-direction: column; gap: 16px; margin: 4px 0 8px; }
+.summary--ok { --state: var(--ok); }
+.summary--bad { --state: var(--bad); }
+.summary__status {
+  display: flex; align-items: center; gap: 8px; margin: 0;
+  font-size: 14px; font-weight: 700; color: var(--state);
+}
+.summary__status svg { flex: none; }
+.summary__text { margin: 0; color: var(--text-2); font-size: 14px; max-width: 62ch; }
 .summary__headline {
   margin: 0; max-width: 32ch; font-family: var(--serif); font-size: 40px;
   line-height: 1.15; color: var(--ink); text-wrap: balance;
@@ -322,7 +321,7 @@ h3 { color: var(--ink); }
 }
 .summary .gauge { max-width: 640px; }
 .figures {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
   margin: 8px 0 0; border-top: 1px solid var(--ink); border-bottom: 1px solid var(--line);
 }
 .figures > div {
@@ -330,14 +329,21 @@ h3 { color: var(--ink); }
   padding: 16px 20px 14px; border-left: 1px solid var(--line);
 }
 .figures > div:first-child { border-left: 0; padding-left: 0; }
+/* Четыре колонки по ~200 px рядом с боковым меню не помещаются --
+   по две в ряд, левая без линии */
+@media (max-width: 1180px) {
+  .figures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .figures > div:nth-child(odd) { border-left: 0; padding-left: 0; }
+  .figures > div:nth-child(n + 3) { border-top: 1px solid var(--line-soft); }
+}
 .figures dt { color: var(--muted); font-size: 13px; }
 .figures dd { margin: 0; }
 .figures__value {
   font-family: var(--serif); font-size: 30px; font-weight: 700; line-height: 1.2;
   color: var(--ink); font-variant-numeric: tabular-nums;
 }
-.figures__value .ci { font-family: "Golos Text", sans-serif; font-size: 14px; font-weight: 500; }
-.figures__note { color: var(--muted); font-size: 13px; margin-top: 4px; }
+.figures__value .ci { font-family: var(--sans); font-size: 14px; font-weight: 500; }
+.figures .hint { margin-top: 4px; }
 /* Маленький график без осей под показателем: как он шёл по часам */
 .spark { display: block; width: 100%; height: 30px; margin-top: 6px; color: var(--text-2); }
 .spark__area { fill: currentColor; fill-opacity: 0.1; }
@@ -359,12 +365,12 @@ h3 { color: var(--ink); }
 .gauge__track {
   position: relative; height: 14px; border-radius: 999px; background: var(--track);
 }
-.verdict--bad .gauge__track { background: var(--track-bad); }
+.summary--bad .gauge__track { background: var(--track-bad); }
 .gauge__fill {
   position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px;
   background: var(--ok);
 }
-.verdict--bad .gauge__fill { background: var(--bad-fill); }
+.summary--bad .gauge__fill { background: var(--bad-fill); }
 .gauge__limit {
   position: absolute; top: -6px; bottom: -6px; width: 2px; margin-left: -1px;
   background: var(--ink);
@@ -377,9 +383,7 @@ h3 { color: var(--ink); }
 /* Верхняя подпись не должна касаться риски норматива (она выше дорожки) */
 .gauge__scale:first-child { margin: 0 0 10px; }
 .gauge__scale .gauge__limit-label { color: var(--ink); font-weight: 600; }
-.gauge__scale .gauge__value-label { font-weight: 600; }
-.verdict--ok .gauge__value-label { color: var(--ok); }
-.verdict--bad .gauge__value-label { color: var(--bad); }
+.gauge__scale .gauge__value-label { font-weight: 600; color: var(--state); }
 
 /* ---------- Главная ---------- */
 .hero { display: flex; flex-direction: column; gap: 14px; max-width: 760px; margin: 8px 0 28px; }
@@ -1196,9 +1200,8 @@ section[id], h2[id] { scroll-margin-top: 16px; }
   .card { padding: 12px 14px; }
   .card__value { font-size: 20px; }
   .summary__headline { font-size: 28px; }
-  .figures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .figures > div { padding: 12px 12px 10px; }
-  .figures > div:nth-child(odd) { border-left: 0; padding-left: 0; }
+  .figures > div:nth-child(odd) { padding-left: 0; }
   .figures__value { font-size: 24px; }
   .form fieldset { grid-template-columns: 1fr; padding: 18px 16px; }
   .params { grid-template-columns: 1fr; padding: 4px 16px; }

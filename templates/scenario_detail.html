@@ -83,7 +83,7 @@
   {% set limit_pos = (100 * limit / scale)|round(1) %}
   {% set worst_at %}{% if worst_i is not none %} <span class="nowrap">({{ scenario.hour_labels[worst_i] }})</span>{% endif %}{% endset %}
   <section class="summary summary--{{ 'ok' if ok else 'bad' }}" aria-label="Итог по нормативу">
-    <p class="verdict__status">
+    <p class="summary__status">
       {% if ok %}
         <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#1f5fad"/><path d="M7 12.5l3.2 3.2L17 9" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
         Норматив выполнен
@@ -93,31 +93,27 @@
       {% endif %}
     </p>
     <p class="summary__headline">
-      {% if ok %}
-        Окон хватает: даже в худший {{ scenario.unit }}{{ worst_at }} 95&nbsp;% клиентов
-        ждут не дольше {{ worst|wait(limit) }}&nbsp;мин при нормативе {{ limit|num }}
-      {% else %}
-        Окон не хватает: в худший {{ scenario.unit }}{{ worst_at }} 95&nbsp;% клиентов
-        ждут до {{ worst|wait(limit) }}&nbsp;мин при нормативе {{ limit|num }}
-      {% endif %}
+      Окон {{ 'хватает: даже' if ok else 'не хватает:' }} в худший {{ scenario.unit }}{{ worst_at }}
+      95&nbsp;% клиентов ждут {{ 'не дольше' if ok else 'до' }} {{ worst|wait(limit) }}&nbsp;мин
+      при нормативе {{ limit|num }}&nbsp;мин
     </p>
-    {% if run.near_limit() or not (ok or plan) %}
-      <p class="verdict__text">
-        {% if ok %}
+    {# Пояснение: результат в пределах погрешности; кнопка подбора есть
+       только у неподобранного сценария #}
+    {% set close = run.near_limit() %}
+    {% if close or not (ok or plan) %}
+      <p class="summary__text">
+        {% if close and ok %}
           Запас до норматива меньше погрешности моделирования
           (±&nbsp;{{ run.worst_hour_ci|num }} мин){% if plan and not plan.shortage %}; подбор проверял это
           расписание и на второй, независимой выборке клиентов — норматив
           выполнен и там.{% else %}: на другой выборке
           клиентов норматив может оказаться нарушен.{% endif %}
-        {% else %}
-          {% if run.near_limit() %}
-            Превышение меньше погрешности моделирования
-            (±&nbsp;{{ run.worst_hour_ci|num }} мин) — результат на границе
-            норматива.
-          {% endif %}
-          {# Кнопка подбора есть только у неподобранного сценария #}
-          {% if not plan %}Нажмите «Подобрать расписание».{% endif %}
+        {% elif close %}
+          Превышение меньше погрешности моделирования
+          (±&nbsp;{{ run.worst_hour_ci|num }} мин) — результат на границе
+          норматива.
         {% endif %}
+        {% if not (ok or plan) %}Нажмите «Подобрать расписание».{% endif %}
       </p>
     {% endif %}
     <div class="gauge" aria-hidden="true">
@@ -141,22 +137,22 @@
       <div>
         <dt>клиентов в день</dt>
         <dd class="figures__value">{{ run.customers_per_day|num(0) }}</dd>
-        <dd>{{ sparkline(customers, "Клиентов по " ~ units_dat ~ ": от " ~ (customers|min)|num ~ " до " ~ (customers|max)|num) }}</dd>
+        <dd>{{ sparkline(customers, "Клиентов по " ~ units_dat) }}</dd>
       </div>
       <div>
         <dt>среднее ожидание</dt>
         <dd class="figures__value"><span class="nowrap">{{ run.mean_wait|num }} мин</span> {{ error_margin(ci.mean_wait) }}</dd>
-        <dd>{{ sparkline(means, "Среднее ожидание по " ~ units_dat ~ ": от " ~ (means|min)|num ~ " до " ~ (means|max)|num ~ " мин") }}</dd>
+        <dd>{{ sparkline(means, "Среднее ожидание по " ~ units_dat, " мин") }}</dd>
       </div>
       <div>
         <dt>клиентов стояли в очереди</dt>
         <dd class="figures__value"><span class="nowrap">{{ (run.p_wait * 100)|num(0) }}&nbsp;%</span> {{ error_margin(ci.p_wait, 100, 0) }}</dd>
-        <dd class="figures__note">остальные не ждали ни минуты</dd>
+        <dd class="hint">остальные не ждали ни минуты</dd>
       </div>
       <div>
         <dt>затраты на персонал в день</dt>
         <dd class="figures__value">{{ run.cost_per_day|num(0) }}&nbsp;₽</dd>
-        <dd class="figures__note">{{ run.paid_hours|num }}&nbsp;ч оплачено</dd>
+        <dd class="hint">{{ run.paid_hours|num }}&nbsp;ч оплачено</dd>
       </div>
     </dl>
   </section>
@@ -412,16 +408,16 @@
         {# Подписи -- факты из тех же данных, что и графики #}
         {% set queue = details.queue %}
         {% set peak = queue|max %}
-        {% set peak_at = scenario.start_minute + queue.index(peak) %}
+        {% set peak_at = scenario.start_minute + queue.index(peak) if peak > 0 else 0 %}
         <figure class="chart-wrap">
           <figcaption class="chart__caption"><b>Очередь за день</b>, в среднем человек:
-            больше всего — {{ peak|num }} в {{ '%d:%02d'|format(peak_at // 60 % 24, peak_at % 60) }}.</figcaption>
+            {% if peak > 0 %}больше всего — {{ peak|num }} в {{ '%02d:%02d'|format(peak_at // 60 % 24, peak_at % 60) }}.{% else %}очередь не возникала.{% endif %}</figcaption>
           <img class="chart chart--narrow" src="data:image/svg+xml;base64,{{ images.queue }}" alt="Длина очереди в течение дня">
         </figure>
         {% if images.histogram %}
           <figure class="chart-wrap">
             <figcaption class="chart__caption"><b>Сколько ждали</b>, % клиентов:
-              {{ ((1 - run.p_wait) * 100)|num(0) }}&nbsp;% не ждали вовсе, каждый двадцатый ждал дольше {{ run.p95_wait|num }}&nbsp;мин.</figcaption>
+              {{ ((1 - run.p_wait) * 100)|num(0) }}&nbsp;% не ждали вовсе{% if run.p95_wait > 0 %}, каждый двадцатый ждал дольше {{ run.p95_wait|num }}&nbsp;мин{% endif %}.</figcaption>
             <img class="chart chart--narrow" src="data:image/svg+xml;base64,{{ images.histogram }}" alt="Распределение ожидания">
           </figure>
         {% endif %}
