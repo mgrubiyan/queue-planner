@@ -1,10 +1,11 @@
 /* Планировщик окон обслуживания: собственные стили без фреймворков.
 
-   Светлый «рабочий» интерфейс: боковое меню, белые панели на холодном
-   сером фоне, чернильные основные кнопки. Цвет несёт смысл только
-   в одном месте -- норматив: синий -- выполнен, оранжевый -- нарушен
-   (пара различима и при нарушениях цветового зрения, а оттенки
-   отличаются ещё и светлотой; рядом всегда есть значок или форма). */
+   Вид «отчёта»: тёплая бумага, плоские панели с тонкими линиями,
+   заголовки и крупные числа с засечками (PT Serif), остальное --
+   Golos Text. Цвет несёт смысл только в одном месте -- норматив:
+   синий -- выполнен, оранжевый -- нарушен (пара различима и при
+   нарушениях цветового зрения, а оттенки отличаются ещё и светлотой;
+   рядом всегда есть значок или форма). */
 
 /* Golos Text (SIL Open Font License, static/fonts/OFL-GolosText.txt) --
    шрифт с кириллицей «от рождения». Один файл с переменной насыщенностью
@@ -16,19 +17,38 @@
   font-style: normal;
   font-display: swap;
 }
+/* PT Serif Bold (SIL Open Font License, static/fonts/OFL-PTSerif.txt):
+   заголовки и крупные числа. Два файла -- кириллица и латиница, браузер
+   грузит только нужный; знака ₽ в шрифте нет, его берёт Golos Text. */
+@font-face {
+  font-family: "PT Serif";
+  src: url("fonts/pt-serif-700-cyrillic.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: "PT Serif";
+  src: url("fonts/pt-serif-700-latin.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
 
 :root {
-  --bg: #eef1f5;
-  --surface: #ffffff;
-  --surface-2: #f6f8fa;
-  --ink: #0e1726;
-  --ink-2: #25324a;
-  --text: #1a2333;
-  --text-2: #3a4556;
-  --muted: #556070;
-  --line: #dce1e8;
-  --line-soft: #edf0f4;
-  --line-strong: #c5ccd6;
+  --bg: #f6f3ec;
+  --surface: #fffdf9;
+  --surface-2: #f9f6f0;
+  --ink: #1d1a15;
+  --ink-2: #3a342b;
+  --text: #29241e;
+  --text-2: #4b443a;
+  --muted: #6a6256;
+  --line: #e3ddd1;
+  --line-soft: #efeae0;
+  --line-strong: #cdc5b5;
 
   /* Норматив выполнен */
   --ok: #1f5fad;
@@ -50,21 +70,24 @@
 
   /* Текст на заливке цвета --ink (основная кнопка, активный пункт) */
   --on-ink: #ffffff;
-  --field: #ffffff;        /* поля ввода */
+  --field: #fffdf9;        /* поля ввода */
   --field-bad: #fffaf6;    /* поле с ошибкой */
   --ok-bg: #f5f9fe;        /* вердикт «норматив выполнен» */
-  --track: #e1e8f2;        /* дорожка шкалы */
+  --track: #ebe4d7;        /* дорожка шкалы */
   --track-bad: #f1e3d8;
-  --bar: #c9d3e1;          /* столбики потока */
-  --bar-strong: #b9c3d2;
-  --tile: #0e1726;         /* плашка с кодом ошибки */
+  --bar: #d8d0c1;          /* столбики потока */
+  --bar-strong: #c7beae;
+  --tile: #1d1a15;         /* плашка с кодом ошибки */
   /* Подложка графиков; сами SVG прозрачные и следуют теме */
-  --chart-bg: #ffffff;
+  --chart-bg: var(--surface);
+  /* Заголовки и крупные числа */
+  --serif: "PT Serif", "Golos Text", Georgia, serif;
   color-scheme: light dark;
 
   --radius: 14px;
   --radius-sm: 10px;
-  --shadow: 0 1px 2px rgba(14, 23, 38, 0.04);
+  /* Панели плоские: границы вместо тени */
+  --shadow: none;
   /* Резкое ease-out: движение начинается сразу, отклик ощущается быстрым */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 }
@@ -74,17 +97,17 @@
    и тёмно-оранжевый текст не читается. */
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0d131c;
-    --surface: #151d29;
-    --surface-2: #1b2432;
-    --ink: #eef2f7;
-    --ink-2: #d3dae4;
-    --text: #dde3ec;
-    --text-2: #b5bfcc;
-    --muted: #8f9bac;
-    --line: #2a3546;
-    --line-soft: #212b3a;
-    --line-strong: #3b475a;
+    --bg: #13110d;
+    --surface: #1b1814;
+    --surface-2: #221f1a;
+    --ink: #f4efe6;
+    --ink-2: #dcd5c8;
+    --text: #e7e1d6;
+    --text-2: #c3bbad;
+    --muted: #a1988a;
+    --line: #353029;
+    --line-soft: #29251f;
+    --line-strong: #4a443a;
 
     --ok: #82b2f2;
     --ok-dark: #a9caf6;
@@ -101,17 +124,15 @@
     --warn-soft: #2c2412;
     --warn-line: #5a4a1e;
 
-    --on-ink: #0d131c;
-    --field: #0f1620;
+    --on-ink: #13110d;
+    --field: #16140f;
     --field-bad: #2a1a12;
     --ok-bg: #121e30;
-    --track: #263142;
+    --track: #352f27;
     --track-bad: #3b2a21;
-    --bar: #3a475b;
-    --chart-bg: var(--surface);
-    --bar-strong: #4b596f;
-    --tile: #222d40;
-    --shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+    --bar: #4b453b;
+    --bar-strong: #5b5448;
+    --tile: #2f2a23;
   }
 }
 
@@ -141,15 +162,17 @@ a:focus-visible, summary:focus-visible {
 }
 
 h1 {
-  font-size: 32px; line-height: 1.15; letter-spacing: -0.015em;
-  font-weight: 750; color: var(--ink); margin: 0 0 20px;
+  font-family: var(--serif);
+  font-size: 34px; line-height: 1.15;
+  font-weight: 700; color: var(--ink); margin: 0 0 20px;
   /* Название сценария без пробелов («Отчёт_МФЦ_v3_финал») переносится
      по буквам, а не растягивает страницу вбок */
   overflow-wrap: anywhere;
 }
 h2 {
-  font-size: 20px; line-height: 1.25; letter-spacing: -0.01em;
-  font-weight: 700; color: var(--ink); margin: 40px 0 12px;
+  font-family: var(--serif);
+  font-size: 24px; line-height: 1.25;
+  font-weight: 700; color: var(--ink); margin: 44px 0 12px;
 }
 h3 { color: var(--ink); }
 
@@ -280,27 +303,57 @@ h3 { color: var(--ink); }
   display: grid; place-items: center;
   background: var(--bad-fill); color: #fff; font-size: 13px; font-weight: 800;
 }
-.verdict--main {
-  /* min(): на экране уже 300 px колонка не шире самой панели */
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
-  gap: 18px 40px; align-items: center; padding: 22px 24px;
-}
 .verdict__status {
   display: flex; align-items: center; gap: 8px; margin: 0;
   font-size: 14px; font-weight: 700;
 }
 .verdict__status svg { flex: none; }
-.verdict--ok .verdict__status { color: var(--ok); }
-.verdict--bad .verdict__status { color: var(--bad); }
-.verdict__value {
-  display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 10px 0;
-}
-.verdict__value strong {
-  font-size: 56px; line-height: 1; letter-spacing: -0.02em; font-weight: 750;
-  color: var(--ink);
-}
-.verdict__value span { color: var(--muted); font-size: 14px; }
+.summary--ok .verdict__status { color: var(--ok); }
+.summary--bad .verdict__status { color: var(--bad); }
 .verdict__text { margin: 0; color: var(--text-2); font-size: 14px; max-width: 62ch; }
+
+/* Итог сценария как начало отчёта: статус, вывод одной фразой
+   крупно с засечками, шкала, строка показателей между линиями */
+.summary { display: flex; flex-direction: column; gap: 16px; margin: 4px 0 8px; }
+.summary__headline {
+  margin: 0; max-width: 32ch; font-family: var(--serif); font-size: 40px;
+  line-height: 1.15; color: var(--ink); text-wrap: balance;
+  font-variant-numeric: lining-nums;
+}
+.summary .gauge { max-width: 640px; }
+.figures {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+  margin: 8px 0 0; border-top: 1px solid var(--ink); border-bottom: 1px solid var(--line);
+}
+.figures > div {
+  display: flex; flex-direction: column; gap: 2px;
+  padding: 16px 20px 14px; border-left: 1px solid var(--line);
+}
+.figures > div:first-child { border-left: 0; padding-left: 0; }
+.figures dt { color: var(--muted); font-size: 13px; }
+.figures dd { margin: 0; }
+.figures__value {
+  font-family: var(--serif); font-size: 30px; font-weight: 700; line-height: 1.2;
+  color: var(--ink); font-variant-numeric: tabular-nums;
+}
+.figures__value .ci { font-family: "Golos Text", sans-serif; font-size: 14px; font-weight: 500; }
+.figures__note { color: var(--muted); font-size: 13px; margin-top: 4px; }
+/* Маленький график без осей под показателем: как он шёл по часам */
+.spark { display: block; width: 100%; height: 30px; margin-top: 6px; color: var(--text-2); }
+.spark__area { fill: currentColor; fill-opacity: 0.1; }
+.spark__line {
+  fill: none; stroke: currentColor; stroke-width: 1.5;
+  stroke-linejoin: round; vector-effect: non-scaling-stroke;
+}
+/* Разделы страницы сценария пронумерованы, как в отчёте */
+.content--wide { counter-reset: sec; }
+.content--wide h2.sec::before {
+  counter-increment: sec; content: counter(sec, decimal-leading-zero);
+  margin-right: 12px; color: var(--muted); font-size: 0.65em; vertical-align: 0.2em;
+}
+/* Подпись графика -- его вывод словами */
+.chart__caption { margin: 0 0 8px; color: var(--text-2); font-size: 14px; line-height: 1.4; }
+.chart__caption b { color: var(--ink); }
 
 /* Шкала: заливка -- худший час, черта -- норматив */
 .gauge__track {
@@ -330,7 +383,7 @@ h3 { color: var(--ink); }
 
 /* ---------- Главная ---------- */
 .hero { display: flex; flex-direction: column; gap: 14px; max-width: 760px; margin: 8px 0 28px; }
-.hero h1 { font-size: 44px; line-height: 1.08; letter-spacing: -0.02em; margin: 0; }
+.hero h1 { font-size: 46px; line-height: 1.1; margin: 0; }
 .hero p { margin: 0; font-size: 17px; color: var(--text-2); max-width: 640px; }
 .hero .actions { margin-top: 6px; }
 .eyebrow {
@@ -452,8 +505,8 @@ h3 { color: var(--ink); }
   color: var(--muted); font-size: 13px; line-height: 1.35;
 }
 .card__value {
-  display: block; color: var(--ink); font-size: 24px; font-weight: 700;
-  line-height: 1.2; letter-spacing: -0.01em; font-variant-numeric: tabular-nums;
+  display: block; color: var(--ink); font-family: var(--serif); font-size: 26px;
+  font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums;
 }
 
 /* Погрешность рядом с оценкой: мельче и тише самого числа */
@@ -625,7 +678,7 @@ h3 { color: var(--ink); }
 }
 .daychart__intro { flex: 1 1 420px; min-width: 0; }
 .daychart__title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
-.daychart__title h2 { margin: 0; font-size: 22px; }
+.daychart__title h2 { margin: 0; }
 .daychart__mode {
   padding: 3px 10px; border-radius: 999px; font-size: 13px; font-weight: 600;
   background: var(--line-soft); color: var(--muted);
@@ -635,7 +688,7 @@ h3 { color: var(--ink); }
 .daychart__stats { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 0; }
 .daychart__stats dt { font-size: 13px; color: var(--muted); }
 .daychart__stats dd {
-  margin: 2px 0 0; font-size: 22px; font-weight: 700; color: var(--ink);
+  margin: 2px 0 0; font-family: var(--serif); font-size: 24px; font-weight: 700; color: var(--ink);
   white-space: nowrap; font-variant-numeric: tabular-nums;
 }
 .daychart__stats small { font-size: 13px; font-weight: 500; color: var(--muted); }
@@ -732,7 +785,7 @@ section[id], h2[id] { scroll-margin-top: 16px; }
 .split { display: flex; flex-wrap: wrap; gap: 16px; align-items: stretch; margin: 0 0 16px; }
 .split__main { flex: 3 1 540px; min-width: 0; }
 .split__side { flex: 2 1 320px; min-width: 0; }
-.split > .verdict, .split > .cards { margin: 0; }
+.split > .cards { margin: 0; }
 .cards--2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 /* «Почему так»: «Живой день» и графики дня. Два зала (подбор или
    «Показать в живом дне») -- анимация во всю ширину, графики под ней. */
@@ -1142,8 +1195,11 @@ section[id], h2[id] { scroll-margin-top: 16px; }
   .cards--3 { grid-template-columns: minmax(0, 1fr); }
   .card { padding: 12px 14px; }
   .card__value { font-size: 20px; }
-  .verdict--main { padding: 16px; }
-  .verdict__value strong { font-size: 44px; }
+  .summary__headline { font-size: 28px; }
+  .figures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .figures > div { padding: 12px 12px 10px; }
+  .figures > div:nth-child(odd) { border-left: 0; padding-left: 0; }
+  .figures__value { font-size: 24px; }
   .form fieldset { grid-template-columns: 1fr; padding: 18px 16px; }
   .params { grid-template-columns: 1fr; padding: 4px 16px; }
   .params dt { padding-bottom: 0; border-bottom: 0; }
