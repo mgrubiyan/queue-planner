@@ -213,7 +213,7 @@
           <h2 class="sec" id="hours-title">По {{ units_dat }}</h2>
           <span class="daychart__mode" data-role="mode" data-js hidden>текущее расписание</span>
         </div>
-        <p class="daychart__lead" data-fold-body>
+        <p class="daychart__lead">
           Столбик — сколько ждут 95&nbsp;% клиентов{% if cis %}, черта на нём —
           погрешность{% endif %}; пунктир — норматив {{ limit|num }}&nbsp;мин.
           Клетки — места в зале, закрашены открытые окна.
@@ -223,7 +223,7 @@
           Отпустите — сервер прогонит имитацию на тех же клиентах, что и вся страница.</span>
         </p>
       </div>
-      <dl class="daychart__stats" data-fold-body>
+      <dl class="daychart__stats">
         <div><dt>худший {{ scenario.unit }}</dt>
           <dd data-role="worst" class="{{ '' if ok else 'is-bad' }}">{{ worst|wait(limit) }}&nbsp;мин{% if worst_i is not none %} <small>{{ scenario.hour_labels[worst_i] }}</small>{% endif %}</dd></div>
         <div><dt>окно-часов</dt>
@@ -233,7 +233,7 @@
       </dl>
     </div>
 
-    <div class="day-wrap daychart__wrap" data-role="chart" data-fold-body
+    <div class="day-wrap daychart__wrap" data-role="chart"
          style="--cell: {{ cell }}px; --limit-at: {{ (100 * limit / top)|round(2) }}%">
       <table class="day">
         <thead>
@@ -296,7 +296,7 @@
       </table>
     </div>
 
-    <div class="daychart__foot" data-fold-body>
+    <div class="daychart__foot">
       <p class="daychart__legend" aria-hidden="true">
         <span><i class="daychart__key daychart__key--sim"></i>имитация, {{ scenario.days }}&nbsp;дней</span>
         <span><i class="daychart__key daychart__key--bad"></i>норматив нарушен</span>
@@ -305,8 +305,8 @@
       </p>
       <a href="{{ url_for('main.export', scenario_id=scenario.id) }}" download>Скачать таблицу (CSV для Excel)</a>
     </div>
-    <p class="daychart__status" data-fold-body data-role="status" aria-live="polite" data-js hidden></p>
-    <div class="actions" data-fold-body data-js hidden>
+    <p class="daychart__status" data-role="status" aria-live="polite" data-js hidden></p>
+    <div class="actions" data-js hidden>
       <button class="btn" type="button" data-role="reset">Как сейчас</button>
       <button class="btn" type="button" data-role="erlang"
               title="В каждом интервале — наименьшее число окон, при котором норматив выполнен по формуле">Окна по Эрлангу</button>
@@ -320,7 +320,7 @@
     {% set source = plan %}
     <section id="changes" aria-labelledby="changes-title" data-fold>
     <h2 class="sec" id="changes-title">Что изменил подбор</h2>
-    <p class="lead" data-fold-body>
+    <p class="lead">
       Исходный сценарий —
       {% if origin %}<a href="{{ url_for('main.detail', scenario_id=origin.id) }}">«{{ source.name }}»</a>{% else %}«{{ source.name }}»{% endif %}.
       {% if source.evaluations %}Подбор занял {{ source.elapsed|num }}&nbsp;с, проверено
@@ -332,7 +332,7 @@
       поэтому окно, открытое ради пика, остаётся открытым и в соседние {{ units }}.{% endif %}
       Убираются окна там, где был запас.
     </p>
-    <div class="table-wrap" data-fold-body>
+    <div class="table-wrap">
       <table class="table">
         <thead>
           <tr>
@@ -360,7 +360,7 @@
   {# ---------- Почему так: один день по минутам и все дни разом ---------- #}
   <section class="why" id="why" aria-labelledby="why-title" data-fold>
     <h2 class="sec" id="why-title">Почему так</h2>
-    <div class="split" data-fold-body>
+    <div class="split">
       {# Анимация одного дня (static/live.js). Без JavaScript блок скрыт:
          показывать в нём нечего. #}
       <section class="split__main live" data-day-url="{{ url_for('main.live_day', scenario_id=scenario.id) }}"
@@ -430,7 +430,7 @@
   {# ---------- Сотрудники и затраты ---------- #}
   <section id="staff" aria-labelledby="staff-title" data-fold>
     <h2 class="sec" id="staff-title">Сотрудники и затраты</h2>
-    <div class="split" data-fold-body>
+    <div class="split">
       <div class="split__main panel staff">
         {% if scenario.shift_slots > 1 %}
           {% set length = scenario.shift_slots %}
@@ -490,7 +490,7 @@
 <div class="about" id="about">
 <section aria-labelledby="params-title" data-fold>
 <h2 class="sec" id="params-title">Параметры</h2>
-<dl class="params" data-fold-body>
+<dl class="params">
   <dt>Часы работы</dt><dd>{{ scenario.time_range }}</dd>
   {% if scenario.hourly %}
     <dt>Поток по часам, чел/ч</dt><dd>{{ scenario.arrivals|join(', ') }}</dd>
