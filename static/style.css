@@ -162,7 +162,7 @@ a, summary, .check { -webkit-tap-highlight-color: transparent; }
 @media (hover: hover) and (pointer: fine) {
   a:hover { color: var(--ok-dark); }
 }
-a:focus-visible, summary:focus-visible {
+a:focus-visible, summary:focus-visible, .fold__btn:focus-visible {
   outline: 2px solid var(--ok); outline-offset: 2px; border-radius: 4px;
 }
 
@@ -800,6 +800,22 @@ h3 { color: var(--ink); }
 .content--wide { max-width: 1240px; }
 /* Ссылки на разделы под заголовком */
 .toc { display: flex; flex-wrap: wrap; gap: 6px; margin: -6px 0 20px; }
+/* Сворачиваемые разделы (fold.js): заголовок -- кнопка со стрелкой */
+.fold__btn {
+  display: inline-flex; align-items: center; gap: 8px; padding: 0; margin: 0;
+  border: 0; background: none; color: inherit; font: inherit; text-align: left;
+  cursor: pointer;
+}
+.sec:has(.fold__btn) { cursor: pointer; }
+.fold__icon { flex: none; color: var(--muted); transition: transform 180ms var(--ease-out); }
+.is-folded .fold__icon { transform: rotate(-90deg); }
+@media (hover: hover) and (pointer: fine) {
+  .fold__btn:hover .fold__icon { color: var(--ink); }
+}
+/* Свёрнутый раздел: видна только строка с заголовком; у «По часам»
+   заголовок делит шапку с пояснением и цифрами -- они тоже прячутся */
+.is-folded > :not(:has(.fold__btn)),
+.is-folded .daychart__lead, .is-folded .daychart__stats { display: none; }
 .toc a {
   display: inline-flex; align-items: center; min-height: 36px; padding: 0 14px;
   border-radius: 999px; border: 1px solid var(--line); background: var(--surface);
@@ -1195,7 +1211,7 @@ section[id], h2[id] { scroll-margin-top: 16px; }
   .plan__scan::after { animation: none; opacity: 0; }
   .plan__bar, .plan__was { transition: none; }
   .plan__steps li[data-state="active"]::before { animation-duration: 2s; }
-  .method summary::before { transition: none; }
+  .method summary::before, .fold__icon { transition: none; }
 }
 
 /* ---------- Узкие экраны ---------- */

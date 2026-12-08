@@ -194,7 +194,7 @@
   {% set cell = [5, [14, (150 // room) - 3]|min]|max %}
   {% set cis = ci.hourly_p95 if ci else none %}
   {% set on_shift = scenario.staff_on_shift %}
-  <section class="panel daychart" id="hours" aria-labelledby="hours-title"
+  <section class="panel daychart" id="hours" aria-labelledby="hours-title" data-fold
            data-try-url="{{ url_for('main.try_schedule', scenario_id=scenario.id) }}"
            data-arrivals='{{ scenario.arrivals|tojson }}'
            data-windows='{{ scenario.windows|tojson }}'
@@ -318,7 +318,8 @@
 
   {% if changes %}
     {% set source = plan %}
-    <h2 class="sec" id="changes">Что изменил подбор</h2>
+    <section id="changes" aria-labelledby="changes-title" data-fold>
+    <h2 class="sec" id="changes-title">Что изменил подбор</h2>
     <p class="lead">
       Исходный сценарий —
       {% if origin %}<a href="{{ url_for('main.detail', scenario_id=origin.id) }}">«{{ source.name }}»</a>{% else %}«{{ source.name }}»{% endif %}.
@@ -353,10 +354,11 @@
         </tbody>
       </table>
     </div>
+    </section>
   {% endif %}
 
   {# ---------- Почему так: один день по минутам и все дни разом ---------- #}
-  <section class="why" id="why" aria-labelledby="why-title">
+  <section class="why" id="why" aria-labelledby="why-title" data-fold>
     <h2 class="sec" id="why-title">Почему так</h2>
     <div class="split">
       {# Анимация одного дня (static/live.js). Без JavaScript блок скрыт:
@@ -426,7 +428,7 @@
   </section>
 
   {# ---------- Сотрудники и затраты ---------- #}
-  <section id="staff" aria-labelledby="staff-title">
+  <section id="staff" aria-labelledby="staff-title" data-fold>
     <h2 class="sec" id="staff-title">Сотрудники и затраты</h2>
     <div class="split">
       <div class="split__main panel staff">
@@ -486,7 +488,7 @@
 
 {# ---------- Параметры и метод ---------- #}
 <div class="about" id="about">
-<section aria-labelledby="params-title">
+<section aria-labelledby="params-title" data-fold>
 <h2 class="sec" id="params-title">Параметры</h2>
 <dl class="params">
   <dt>Часы работы</dt><dd>{{ scenario.time_range }}</dd>
@@ -610,4 +612,5 @@
 <script src="{{ url_for('static', filename='live.js') }}" defer></script>
 <script src="{{ url_for('static', filename='erlang.js') }}" defer></script>
 <script src="{{ url_for('static', filename='sandbox.js') }}" defer></script>
+<script src="{{ url_for('static', filename='fold.js') }}" defer></script>
 {% endblock %}

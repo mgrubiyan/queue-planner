@@ -406,6 +406,10 @@
 
     function frame(now) {
       if (!playing) return;
+      if (!hallsBox.clientWidth) {  // раздел свернули -- пауза
+        stop();
+        return;
+      }
       const dt = last === null ? 0 : Math.min((now - last) / 1000, MAX_DT);
       last = now;
       t = Math.min(t + dt * speed, day.end);
@@ -523,7 +527,8 @@
     // Высота блока меняется и от переноса строки счётчиков; заново
     // раскладывать зал нужно только при другой ширине
     new ResizeObserver(() => {
-      if (hallsBox.clientWidth !== width) resize();
+      // 0 -- раздел свёрнут: раскладка подождёт, пока его откроют
+      if (hallsBox.clientWidth && hallsBox.clientWidth !== width) resize();
     }).observe(hallsBox);
     const recolor = () => {
       colors = readColors();
@@ -561,6 +566,8 @@
       leadTrial.hidden = !trial;
       started = true;
       observer.disconnect();
+      // Раздел «Почему так» мог быть свёрнут (fold.js)
+      section.dispatchEvent(new Event("fold:open", { bubbles: true }));
       section.scrollIntoView({
         behavior: reduceMotion.matches ? "auto" : "smooth", block: "start",
       });
