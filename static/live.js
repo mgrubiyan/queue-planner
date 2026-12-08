@@ -227,7 +227,8 @@
         const [wx, wy] = this.windowCenter(c[i][3]);
         const gone = (t - c[i][2]) / s.leaveMinutes;
         this.x[i] = wx;
-        this.y[i] = wy - gone * (g.boxH / 2 + 10);
+        // «Меньше движения»: уходящий только тает, не уплывает вверх
+        this.y[i] = reduceMotion.matches ? wy : wy - gone * (g.boxH / 2 + 10);
         const late = c[i][1] - c[i][0] > limit;
         dot(i, late ? colors.bad : colors.ok, 1 - gone);
       }
@@ -349,6 +350,7 @@
     let loads = 0;     // номер последней загрузки дня
     let raf = 0;
     let width = 0;
+    let autoPaused = false;  // паузу поставила прокрутка, а не человек
 
     function resize() {
       width = hallsBox.clientWidth;
@@ -366,11 +368,13 @@
       render();
     }
 
-    function render() {
+    // dt -- секунды с прошлого кадра: точки догоняют цель с одной
+    // скоростью и на 60, и на 120 Гц
+    function render(dt = 1 / 60) {
       if (!day) return;
       const leaveMinutes = LEAVE_SECONDS * speed;
       const jump = snap || reduceMotion.matches;
-      const smoothing = jump ? 1 : 0.22;
+      const smoothing = jump ? 1 : 1 - Math.pow(0.78, dt * 60);
       for (const hall of halls) {
         // После перемотки точки встают на места заново, а не летят
         // с позиций другого момента дня
@@ -398,10 +402,14 @@
       snap = false;
       const time = clock(day.start + t);
       const after = t > day.length ? "после закрытия" : "";
-      clockLabel.textContent = time;
-      clockLabel.dataset.after = after;
-      seek.value = String(Math.round(t));
-      seek.setAttribute("aria-valuetext", after ? `${time}, ${after}` : time);
+      // Часы меняются раз в несколько кадров: DOM -- только при изменении
+      const position = String(Math.round(t));
+      if (clockLabel.textContent !== time) clockLabel.textContent = time;
+      if (clockLabel.dataset.after !== after) clockLabel.dataset.after = after;
+      if (seek.value !== position) {
+        seek.value = position;
+        seek.setAttribute("aria-valuetext", after ? `${time}, ${after}` : time);
+      }
     }
 
     function frame(now) {
@@ -413,7 +421,7 @@
       const dt = last === null ? 0 : Math.min((now - last) / 1000, MAX_DT);
       last = now;
       t = Math.min(t + dt * speed, day.end);
-      render();
+      render(dt);
       if (t >= day.end) {
         stop();
         play.textContent = "↺ Сначала";
@@ -423,6 +431,7 @@
     }
 
     function start() {
+      autoPaused = false;
       if (!day || playing) return;
       if (t >= day.end) {
         t = 0;
@@ -484,10 +493,9 @@
         hallsBox.classList.toggle("live__halls--two", halls.length > 1);
         seek.max = String(day.end);
         t = 0;
-        note.textContent = `День ${day.day + 1} из ${day.days} — ` +
-          `${plural(day.days, ["тот", "те", "те"])} же ${day.days} ` +
-          `${plural(day.days, ["день", "дня", "дней"])}, по которым ` +
-          "посчитаны показатели на этой странице.";
+        note.textContent = `День ${day.day + 1} из ${day.days}. ` +
+          `Показатели страницы посчитаны по всем ${day.days} ` +
+          `${plural(day.days, ["дню", "дням", "дням"])}.`;
         section.hidden = false;
         resize();
         return true;
@@ -526,6 +534,18 @@
     });
     // Высота блока меняется и от переноса строки счётчиков; заново
     // раскладывать зал нужно только при другой ширине
+    // Ушёл с экрана -- пауза, вернулся -- дальше. Ручную паузу и
+    // свёрнутый раздел (там пауза из frame) не трогает.
+    new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) {
+        if (playing && hallsBox.clientWidth) {
+          stop();
+          autoPaused = true;
+        }
+      } else if (autoPaused) {
+        start();
+      }
+    }).observe(hallsBox);
     new ResizeObserver(() => {
       // 0 -- раздел свёрнут: раскладка подождёт, пока его откроют
       if (hallsBox.clientWidth && hallsBox.clientWidth !== width) resize();

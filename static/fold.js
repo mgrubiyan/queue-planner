@@ -11,6 +11,9 @@
     'stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
 
   function setOpen(section, open) {
+    // Раскрытый раздел проявляется (style.css); до первого раскрытия
+    // класса нет, и при загрузке страницы ничего не мигает
+    if (open) document.documentElement.classList.add("fold-ready");
     section.classList.toggle("is-folded", !open);
     section.querySelector(".fold__btn").setAttribute("aria-expanded", String(open));
   }

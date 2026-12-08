@@ -48,11 +48,16 @@
   }
 
   function set(value) {
+    // Новые цвета -- сразу, без переходов (theme-switching в style.css):
+    // иначе кнопки ещё мгновение светлые на тёмной странице
+    root.classList.add("theme-switching");
     if (value === "auto") delete root.dataset.theme;
     else root.dataset.theme = value;
     recolorCharts(value);
     show(value);
     document.dispatchEvent(new Event("theme:change"));
+    void document.body.offsetHeight;  // применить стили, пока класс стоит
+    requestAnimationFrame(() => root.classList.remove("theme-switching"));
   }
 
   for (const b of buttons) {

@@ -16,6 +16,7 @@ from functools import cache
 
 from matplotlib.colors import same_color
 from matplotlib.figure import Figure
+from matplotlib.patches import Patch
 from matplotlib.font_manager import FontProperties, findfont
 from matplotlib.ft2font import FT2Font
 from matplotlib.text import Text
@@ -24,11 +25,14 @@ from matplotlib.ticker import FuncFormatter, MaxNLocator, MultipleLocator
 from formatting import format_number
 from services import QUEUE_TAIL
 
-# Цвета -- те же, что в static/style.css: синий (--ok) -- процентиль,
-# его светлый тон -- среднее, оранжевый (--bad-fill) -- норматив.
-MEAN_COLOR = "#b9cbea"
-P95_COLOR = "#1f5fad"
-LIMIT_COLOR = "#d9590b"
+# Цвета -- те же, что в static/style.css. Синий (--ok-fill) и оранжевый
+# (--bad-fill) значат только норматив: выполнен или нарушен (им же
+# нарисована линия норматива). Всё остальное -- нейтральное: среднее
+# (--bar-strong), очередь, гистограмма и затраты (NEUTRAL_COLOR).
+OK_COLOR = "#3b7dd8"
+LIMIT_COLOR = "#e8661c"
+MEAN_COLOR = "#c7beae"
+NEUTRAL_COLOR = "#8f8676"
 TEXT_COLOR = "#29241e"
 MUTED_COLOR = "#6a6256"
 BORDER_COLOR = "#cdc5b5"
@@ -55,9 +59,9 @@ DARK_COLORS = {
     BORDER_COLOR: "#4a443a",
     LEGEND_EDGE: "#4a443a",
     LEGEND_BG: "#1b1814",
-    P95_COLOR: "#7fb0f0",   # светлее среднего, как в светлой теме -- темнее
-    MEAN_COLOR: "#34507a",
-    LIMIT_COLOR: "#f07a33",
+    OK_COLOR: "#4a8ae0",
+    MEAN_COLOR: "#5b5448",
+    NEUTRAL_COLOR: "#7d7466",
 }
 DARK_RULES = "".join(
     f'[style*="{prop}: {light}"] {{ {prop}: {dark} !important; }}'
@@ -115,6 +119,12 @@ def tick_labels(starts: list) -> list:
             else f"{m // 60}:{m % 60:02d}" for m in starts]
 
 
+def state_color(value: float, limit: float) -> str:
+    """Цвет столбика ожидания: синий -- норматив выполнен, оранжевый --
+    нарушен (тот же признак, что у Run.meets_limit)."""
+    return LIMIT_COLOR if value > limit else OK_COLOR
+
+
 def hourly_chart(hourly: list, starts: list, limit: float,
                  errors: list | None = None, by_hour: bool = True) -> str:
     """Среднее и 95-й процентиль ожидания по интервалам + линия норматива.
@@ -130,10 +140,8 @@ def hourly_chart(hourly: list, starts: list, limit: float,
            color=MEAN_COLOR, label="среднее")
     p95 = [h["p95_wait"] for h in hourly]
     yerr = _error_bars(errors, p95) if errors else None
-    label = "95 % клиентов ждут не дольше"
-    if yerr:
-        label += " (± погрешность)"
-    ax.bar([i + 0.2 for i in x], p95, 0.4, color=P95_COLOR, label=label,
+    ax.bar([i + 0.2 for i in x], p95, 0.4,
+           color=[state_color(v, limit) for v in p95],
            yerr=yerr, capsize=3,
            error_kw={"ecolor": TEXT_COLOR, "elinewidth": 1})
     ax.axhline(limit, color=LIMIT_COLOR, linestyle="--",
@@ -143,8 +151,15 @@ def hourly_chart(hourly: list, starts: list, limit: float,
     ax.set_title("Ожидание в очереди по " +
                  ("часу прихода" if by_hour else "интервалу прихода"))
     ax.grid(axis="y", alpha=0.3)
-    # Легенда под графиком, чтобы не закрывать высокие столбцы.
-    ax.legend(fontsize=8, ncol=3, loc="upper center",
+    # Легенда под графиком, чтобы не закрывать высокие столбцы. Цвет
+    # столбика процентиля -- выполнен ли норматив, в легенде оба цвета.
+    p95_label = "95 % клиентов ждут не дольше"
+    if yerr:
+        p95_label += " (± погрешность)"
+    handles, labels = ax.get_legend_handles_labels()
+    handles[1:1] = [Patch(color=OK_COLOR), Patch(color=LIMIT_COLOR)]
+    labels[1:1] = [f"{p95_label}: в норме", "норматив нарушен"]
+    ax.legend(handles, labels, fontsize=8, ncol=2, loc="upper center",
               bbox_to_anchor=(0.5, -0.12), frameon=False)
     return _to_base64(fig)
 
@@ -190,8 +205,8 @@ def queue_chart(queue: list, open_hour: float, hours: int,
     queue, cut = crop_tail(queue, hours, slot)
     # open_hour -- время открытия в часах (8.5 -- это 8:30)
     times = [open_hour + minute / 60 for minute in range(len(queue))]
-    ax.plot(times, queue, color=P95_COLOR, linewidth=1.2)
-    ax.fill_between(times, queue, color=P95_COLOR, alpha=0.15)
+    ax.plot(times, queue, color=NEUTRAL_COLOR, linewidth=1.2)
+    ax.fill_between(times, queue, color=NEUTRAL_COLOR, alpha=0.2)
     ax.axvline(open_hour + hours * slot / 60, color="grey", linestyle=":",
                label="закрытие")
     ax.set_xlabel("время суток, ч")
@@ -230,10 +245,11 @@ def histogram_chart(histogram: dict, share_waiting: float):
     ax = fig.subplots()
     widths = [b - a for a, b in zip(edges, edges[1:])]
     ax.bar(edges[:-1], [s * 100 for s in shares], width=widths,
-           align="edge", color=MEAN_COLOR, edgecolor=P95_COLOR)
+           align="edge", color=NEUTRAL_COLOR, edgecolor=TEXT_COLOR,
+           linewidth=0.5)
     ax.set_xlabel("ожидание, мин")
     ax.set_ylabel("% всех клиентов")
-    ax.set_title(f"Распределение ожидания\n(ждали {share_waiting:.0%} "
+    ax.set_title(f"Распределение ожидания\n(ждали {share_waiting * 100:.0f} % "
                  "клиентов, остальные — 0 мин)")
     ax.grid(axis="y", alpha=0.3)
     return _to_base64(fig)
@@ -274,8 +290,9 @@ def series_label(name: str, number: int, width: int = 30,
 # Линии сценариев на графике по часам: различимы и на светлом, и на
 # тёмном фоне; к цвету добавлен свой маркер -- различие не только цветом.
 # Оранжевого нет: им нарисован норматив.
-LINE_STYLES = [("#3b7dd8", "o"), ("#9b5de5", "s"), ("#2a9d8f", "^"),
-               ("#c9a227", "D"), ("#d1495b", "v"), ("#7a8699", "P")]
+# Синего тоже нет: он значит «норматив выполнен».
+LINE_STYLES = [(TEXT_COLOR, "o"), ("#9b5de5", "s"), ("#2a9d8f", "^"),
+               ("#c9a227", "D"), ("#a0522d", "v"), ("#7a8699", "P")]
 
 
 def compare_hourly_chart(names: list, starts: list, p95: list,
@@ -322,7 +339,10 @@ def compare_chart(names: list, p95: list, costs: list,
     left, right = fig.subplots(1, 2)
     y = range(len(names))
     xerr = _error_bars(errors, p95) if errors and any(errors) else None
-    left.barh(list(y), p95, height=0.6, color=P95_COLOR, xerr=xerr,
+    # Норматив у сценариев разный -- цвет по нему не определить
+    colors = ([state_color(v, limit) for v in p95] if limit is not None
+              else NEUTRAL_COLOR)
+    left.barh(list(y), p95, height=0.6, color=colors, xerr=xerr,
               capsize=3, error_kw={"ecolor": TEXT_COLOR, "elinewidth": 1})
     if limit is not None:
         left.axvline(limit, color=LIMIT_COLOR, linestyle="--")
@@ -344,7 +364,7 @@ def compare_chart(names: list, p95: list, costs: list,
     left.xaxis.set_major_formatter(
         FuncFormatter(lambda x, _: format_number(x, 0)))
     left.xaxis.set_major_locator(MaxNLocator(nbins=5))
-    right.barh(list(y), costs, height=0.6, color=MEAN_COLOR)
+    right.barh(list(y), costs, height=0.6, color=NEUTRAL_COLOR)
     right.set_yticks(list(y), [""] * len(names))
     right.invert_yaxis()
     right.set_xlabel("затраты на персонал, руб./день")
@@ -354,5 +374,4 @@ def compare_chart(names: list, p95: list, costs: list,
     # Не больше пяти делений: «10 000 12 000 14 000» иначе слипаются.
     right.xaxis.set_major_locator(MaxNLocator(nbins=5))
     right.grid(axis="x", alpha=0.3)
-    fig.suptitle("Сравнение сценариев")
     return _to_base64(fig)

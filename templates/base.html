@@ -6,7 +6,7 @@
   <title>{% block title %}{% endblock %} · Планировщик окон обслуживания</title>
   {# Значок вкладки -- окна по часам, один час оранжевый (норматив
      нарушен), как на странице сценария; встроен, чтобы не было 404 #}
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 34 34'%3E%3Crect width='34' height='34' rx='9' fill='%230e1726'/%3E%3Crect x='7' y='15' width='4' height='12' rx='1.5' fill='%236fa0e6'/%3E%3Crect x='13' y='10' width='4' height='17' rx='1.5' fill='%236fa0e6'/%3E%3Crect x='19' y='7' width='4' height='20' rx='1.5' fill='%23f2802f'/%3E%3Crect x='25' y='13' width='4' height='14' rx='1.5' fill='%236fa0e6'/%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 34 34'%3E%3Crect width='34' height='34' rx='9' fill='%231d1a15'/%3E%3Crect x='7' y='15' width='4' height='12' rx='1.5' fill='%236fa0e6'/%3E%3Crect x='13' y='10' width='4' height='17' rx='1.5' fill='%236fa0e6'/%3E%3Crect x='19' y='7' width='4' height='20' rx='1.5' fill='%23f2802f'/%3E%3Crect x='25' y='13' width='4' height='14' rx='1.5' fill='%236fa0e6'/%3E%3C/svg%3E">
   {# crossorigin обязателен: без него браузер скачает шрифт второй раз #}
   <link rel="preload" href="{{ url_for('static', filename='fonts/golos-text-var.woff2') }}"
         as="font" type="font/woff2" crossorigin>
@@ -34,7 +34,7 @@
     <div class="side__inner">
       <a class="brand" href="{{ url_for('main.index') }}">
         <svg class="brand__mark" viewBox="0 0 34 34" aria-hidden="true">
-          <rect width="34" height="34" rx="9" fill="#0e1726"/>
+          <rect x="0.5" y="0.5" width="33" height="33" rx="8.5" fill="#1d1a15" stroke="#4a443a"/>
           <rect x="7" y="15" width="4" height="12" rx="1.5" fill="#6fa0e6"/>
           <rect x="13" y="10" width="4" height="17" rx="1.5" fill="#6fa0e6"/>
           <rect x="19" y="7" width="4" height="20" rx="1.5" fill="#f2802f"/>
