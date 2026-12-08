@@ -376,7 +376,7 @@
         const html =
           `<span>открыто окон <b class="live__n-open">${open}</b></span>` +
           `<span>в очереди <b class="live__n-queue">${s.queue}</b></span>` +
-          `<span class="${s.late ? "is-late" : ""}">ждали дольше ` +
+          `<span class="${s.late ? "is-bad" : ""}">ждали дольше ` +
           `${day.limitText}&nbsp;мин <b class="live__n-count">${s.late}</b>` +
           `</span><span>обслужено <b class="live__n-count">${s.served}</b>` +
           "</span>";

@@ -587,7 +587,9 @@ h3 { color: var(--ink); }
 .live__stats .live__n-queue { min-width: var(--live-queue); }
 .live__stats .live__n-count { min-width: var(--live-count); }
 /* Только цвет: общий .bad делает текст жирнее, строка стала бы шире */
-.live__stats .is-late, .live__stats .is-late b { color: var(--bad-text); }
+.live__stats .is-bad, .live__stats .is-bad b { color: var(--bad-text); }
+/* Переносится только между пунктами, а не внутри «ждали дольше … мин» */
+.live__stats > span { white-space: nowrap; }
 /* Шапки залов бывают разной высоты -- графики всё равно на одном уровне */
 .live__canvas { display: block; width: 100%; height: 200px; margin-top: auto; }
 .live__controls {
