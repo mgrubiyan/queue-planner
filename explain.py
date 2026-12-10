@@ -4,7 +4,7 @@ from forms import plural
 from formatting import format_hours, format_number
 from models import Scenario
 from planner import MAX_WINDOWS, initial_schedule
-from scenarios import find_scenario
+from scenarios import find_scenario, is_pair, pair_of
 from staffing import clock
 
 
@@ -117,20 +117,22 @@ def shortage_message(source: Scenario, hourly_p95) -> str:
 
 
 def plan_origin(scenario: Scenario) -> Scenario | None:
-    """Исходный сценарий подобранного расписания -- для ссылки на него
-    и кнопки «Сравнить с исходным». None, если его удалили, изменили
-    (каждое изменение -- новый расчёт) или у снимка нет номера (подобран
-    до появления ссылки). Тот же номер мог достаться новому сценарию,
-    поэтому сверяется и время создания."""
+    """Вторая половина пары «сценарий -- подобранное расписание».
+
+    Для подобранного -- исходный сценарий (ссылка на него и «Сравнить
+    с исходным»): None, если его удалили, изменили (каждое изменение --
+    новый расчёт) или у снимка нет номера (подобран до появления ссылки).
+    Тот же номер мог достаться новому сценарию, поэтому сверяется и время
+    создания. Для обычного сценария -- его подобранное расписание
+    (scenarios.pair_of): панель «По часам» показывает его поверх текущего,
+    и подбор не запускается заново."""
     source = scenario.plan_source
-    if not source or "id" not in source:
+    if not source:
+        return pair_of(scenario)
+    if "id" not in source:
         return None
     current = find_scenario(source["id"])
-    if (current is None or current.latest is None
-            or current.created_at.isoformat() != source.get("created_at")
-            or current.latest.id != source.get("run_id")):
-        return None
-    return current
+    return current if current and is_pair(scenario, current) else None
 
 
 def plan_changes(scenario: Scenario) -> list | None:

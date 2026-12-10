@@ -80,6 +80,18 @@
       days: pageDays, hourly_p95: JSON.parse(data.p95), cost, base_cost: cost,
     };
     const results = new Map([[currentKey, base]]);
+    // Подобранное расписание этого сценария (пара, если подбор уже был).
+    // Его цифры -- из сохранённого расчёта: на тех же днях это ровно то,
+    // что посчитал бы try.json, и запрос не нужен
+    const pairButton = role("pair");
+    const pairWindows = data.pairWindows ? JSON.parse(data.pairWindows) : null;
+    const pairKey = pairWindows ? key(pairWindows) : null;
+    if (pairWindows && Number(data.pairDays) === pageDays) {
+      results.set(pairKey, {
+        days: pageDays, hourly_p95: JSON.parse(data.pairP95),
+        cost: Number(data.pairCost), base_cost: cost,
+      });
+    }
     let windows = current.slice();
     let shown = base;                       // последний полученный ответ
     let drawn = null;                       // по нему нарисованы заливки
@@ -148,9 +160,11 @@
       const wanted = key(windows);
       const fresh = results.get(wanted);
       const trial = wanted !== currentKey;
+      const paired = wanted === pairKey;
       // «Как сейчас» -- только когда есть к чему возвращаться. Не
       // disabled: так фокус с клавиатуры не слетает с нажатой кнопки
       reset.setAttribute("aria-disabled", String(!trial));
+      pairButton?.setAttribute("aria-disabled", String(paired));
       // Вернулись к уже посчитанным окнам («Как сейчас») -- их и рисуем
       if (fresh) shown = fresh;
       chart.classList.toggle("is-stale", !fresh);
@@ -173,10 +187,25 @@
         const days = fresh.days < pageDays
           ? `на ${on(fresh.days)} (страница — на ${pageDays}: сценарий большой)`
           : `на тех же ${on(fresh.days)}, что и вся страница`;
-        status.textContent = `Имитация посчитана ${days}.`;
+        status.textContent = (paired ? pairNote() : "") +
+          `Имитация посчитана ${days}.`;
       }
-      renderSummary(fresh, trial);
+      renderSummary(fresh, trial, paired);
       save.href = `${copyUrl}&windows=${wanted}`;
+      // Подобранное уже сохранено -- копия была бы его повтором
+      save.hidden = paired;
+    }
+
+    // Что сказать о подобранном: как его проверяли и чего не хватило
+    function pairNote() {
+      const count = Number(data.pairEvaluations);
+      const tried = count
+        ? `, подбор проверил ${count} ${plural(count, ["вариант", "варианта", "вариантов"])}`
+        : "";
+      const shortage = JSON.parse(data.pairShortage || '""');
+      return `Подобранное расписание сохранено к этому сценарию${tried}; ` +
+        "проверено и на второй, независимой выборке клиентов. " +
+        (shortage ? `${shortage} ` : "");
     }
 
     function render() {
@@ -186,8 +215,9 @@
 
     // Итоги в шапке: худший интервал, окно-часы, затраты; у своего
     // расписания -- ещё и разница с текущим
-    function renderSummary(fresh, trial) {
-      mode.textContent = trial ? "ваш вариант" : "текущее расписание";
+    function renderSummary(fresh, trial, paired) {
+      mode.textContent = paired ? "подобранное"
+        : trial ? "ваш вариант" : "текущее расписание";
       mode.classList.toggle("is-trial", trial);
       let worstText;
       let price = "…";
@@ -359,6 +389,12 @@
     });
     role("erlang").addEventListener("click", () =>
       apply(erlangSchedule(arrivals, slot, service, limit, room)));
+    // Без JS ссылка ведёт на страницу подобранного; здесь -- поверх
+    // текущего, в этой же панели
+    pairButton?.addEventListener("click", (event) => {
+      event.preventDefault();
+      if (pairButton.getAttribute("aria-disabled") !== "true") apply(pairWindows);
+    });
     role("live").addEventListener("click", () => {
       const same = key(windows) === currentKey;
       document.dispatchEvent(new CustomEvent("live:trial", {
@@ -371,6 +407,12 @@
     });
     section.classList.add("is-live");
     render();
+    // Окно подбора вернуло сюда (?show=plan): сразу подобранное. Адрес --
+    // без параметра, чтобы обновление страницы показало её как обычно
+    if (pairWindows && data.pairShow === "yes") {
+      apply(pairWindows);
+      history.replaceState(null, "", location.pathname + location.hash);
+    }
     // Таблица шире экрана (телефон, шаг 15 мин): худший интервал --
     // посередине, а не за краем
     // (после отрисовки: замер не задерживает первый кадр)

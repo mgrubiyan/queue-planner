@@ -127,12 +127,61 @@ def purge_deleted() -> None:
         db.session.delete(scenario)  # вместе с результатами (cascade)
 
 
-def all_scenarios(limit=None) -> list:
+def is_pair(plan: Scenario, source: Scenario) -> bool:
+    """Подобранное расписание и его исходный сценарий -- пара: подбор
+    сделан для этого сценария (номер и время создания: номер удалённого
+    может достаться новому) и для его текущего расчёта (после изменения
+    сценария -- новый расчёт, и прежний подбор к нему уже не относится)."""
+    snapshot = plan.plan_source
+    run = source.latest
+    return bool(snapshot and run and not source.plan_source
+                and snapshot.get("id") == source.id
+                and snapshot.get("created_at") == source.created_at.isoformat()
+                and snapshot.get("run_id") == run.id)
+
+
+def pair_of(source: Scenario):
+    """Подобранное расписание сценария (новейшее, если их несколько)
+    или None. Подбор не повторяется: пока сценарий не изменили, его
+    результат -- этот сценарий."""
+    if source.plan_source or source.latest is None:
+        return None
+    query = (live_scenarios().where(Scenario.plan_source_json.is_not(None),
+                                    Scenario.created_at >= source.created_at)
+             .order_by(Scenario.created_at.desc()))
+    return next((plan for plan in db.session.scalars(query)
+                 if is_pair(plan, source)), None)
+
+
+class ScenarioList(list):
+    """Сценарии для таблиц: подобранное расписание идёт строкой сразу
+    под своим исходным (scenario_table в _macros.html), а не отдельно."""
+
+    def __init__(self, scenarios):
+        super().__init__(scenarios)
+        by_id = {s.id: s for s in self}
+        self._plans = {}
+        for plan in self:
+            source = by_id.get((plan.plan_source or {}).get("id"))
+            if source is not None and is_pair(plan, source):
+                self._plans.setdefault(source.id, []).append(plan)
+        self._paired = {p.id for plans in self._plans.values() for p in plans}
+
+    def plans_of(self, source: Scenario) -> list:
+        """Подобранные расписания сценария из этого же списка."""
+        return self._plans.get(source.id, [])
+
+    def paired(self, scenario: Scenario) -> bool:
+        """Подобранное, которое выводится под своим исходным."""
+        return scenario.id in self._paired
+
+
+def all_scenarios(limit=None) -> ScenarioList:
     # Результаты загружаются одним запросом сразу для всех сценариев,
     # а не отдельным запросом на каждую строку таблицы.
     query = (live_scenarios().order_by(Scenario.created_at.desc())
              .options(selectinload(Scenario.results)).limit(limit))
-    return db.session.execute(query).scalars().all()
+    return ScenarioList(db.session.execute(query).scalars().all())
 
 
 LIMIT_MESSAGE = ("Достигнут предел числа сценариев на сервере. "

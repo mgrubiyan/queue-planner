@@ -7,7 +7,7 @@
 расписанием.
 """
 from models import Scenario
-from scenarios import parse_windows
+from scenarios import pair_of, parse_windows
 from services import day_trace
 
 
@@ -30,7 +30,7 @@ def day_payload(scenario: Scenario, args) -> dict | None:
 
     args -- параметры запроса: day (номер дня, по умолчанию 0) и windows
     (окна с ползунков таблицы «По часам»: тогда залы «Сейчас» и «Ваш
-    вариант»). Ошибка в параметрах -- None."""
+    вариант» или «Подобранное»). Ошибка в параметрах -- None."""
     day = args.get("day", "0")
     if not (day.isascii() and day.isdigit()) or int(day) >= scenario.days:
         return None
@@ -44,7 +44,11 @@ def day_payload(scenario: Scenario, args) -> dict | None:
     source = scenario.plan_source
     if trial:
         halls.append(hall(scenario, "Сейчас", scenario.windows, day))
-        halls.append(hall(scenario, "Ваш вариант", trial, day))
+        # С ползунков могло прийти подобранное расписание этого сценария
+        pair = pair_of(scenario)
+        title = ("Подобранное" if pair and pair.windows == trial
+                 else "Ваш вариант")
+        halls.append(hall(scenario, title, trial, day))
     # Снимок исходного стирается при изменении сценария (scenarios.py),
     # так что поток и параметры у него те же, отличаются только окна
     elif source and len(source.get("windows", [])) == scenario.hours:
