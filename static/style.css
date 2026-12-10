@@ -94,7 +94,8 @@
   --chart-bg: var(--surface);
   /* Текст и заголовки; числа -- моноширинные */
   --sans: "Onest", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  /* Знака ₽ в JetBrains Mono нет -- его даёт Onest, как в тексте */
+  --mono: "JetBrains Mono", "Onest", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
   --radius: 16px;
   --radius-sm: 10px;
@@ -150,7 +151,10 @@
 
 * { box-sizing: border-box; }
 
+/* Шапка, содержимое и подвал -- столбцом: короткая страница всё равно
+   прижимает подвал к низу окна */
 body {
+  display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh;
   margin: 0;
   background: var(--bg);
   color: var(--text);
@@ -209,7 +213,7 @@ h3 { color: var(--ink); }
   max-width: 1344px; margin: 0 auto; padding: 10px 32px;
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px 28px;
 }
-.main { display: flex; flex-direction: column; min-height: calc(100dvh - 66px); padding: 28px 32px 0; }
+.main { flex: 1; display: flex; flex-direction: column; padding: 28px 32px 0; }
 .content { width: 100%; max-width: 1280px; margin: 0 auto; flex: 1; }
 
 .brand {
@@ -251,10 +255,6 @@ h3 { color: var(--ink); }
   background: transparent; color: var(--muted);
   font: inherit; cursor: pointer;
   transition: background-color 150ms ease, color 150ms ease;
-}
-.theme button span {
-  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
-  overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
 }
 .theme button svg { flex: none; }
 .theme button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
@@ -310,7 +310,7 @@ h3 { color: var(--ink); }
 @keyframes spin { to { transform: rotate(360deg); } }
 /* Отклик на нажатие у мелких кнопок и ссылок: только фон, без сжатия */
 .stepper__btn:not([aria-disabled="true"]):active, .toc a:active,
-.nav a:not(.active):active, .theme button:active {
+.nav a:not(.active, .nav__new):active, .theme button:active {
   background: var(--line-soft); transition-duration: 0ms;
 }
 .fold__btn:active .fold__icon { color: var(--ink); }
@@ -353,7 +353,7 @@ h3 { color: var(--ink); }
   content: "!"; position: absolute; left: 16px; top: 15px;
   width: 20px; height: 20px; border-radius: 50%;
   display: grid; place-items: center;
-  background: var(--bad-fill); color: #fff; font-size: 13px; font-weight: 800;
+  background: var(--bad-fill); color: var(--on-ink); font-size: 13px; font-weight: 800;
 }
 /* Итог сценария как начало отчёта: статус, вывод одной фразой
    крупно с засечками, шкала, строка показателей между линиями.
@@ -526,7 +526,9 @@ h3 { color: var(--ink); }
 @media (hover: hover) and (pointer: fine) {
   .table tbody tr:hover td { background: var(--surface-2); }
 }
-.num { text-align: right !important; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.num { text-align: right !important; font-variant-numeric: tabular-nums; }
+/* Моноширинные -- сами числа; заголовок столбца остаётся текстом */
+td.num { font-family: var(--mono); }
 .row-meta { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); }
 /* Разница с первым сценарием в сравнении -- мелко под значением */
 .delta { display: block; margin-top: 2px; font-size: 12px; font-weight: 500; color: var(--muted); white-space: nowrap; }
@@ -848,7 +850,6 @@ h3 { color: var(--ink); }
 }
 
 /* ---------- Раскладка страницы сценария ---------- */
-.content--wide { max-width: 1280px; }
 /* Ссылки на разделы под заголовком */
 .toc { display: flex; flex-wrap: wrap; gap: 6px; margin: -6px 0 20px; }
 /* Сворачиваемые разделы (fold.js): заголовок -- кнопка со стрелкой */
@@ -963,7 +964,7 @@ section[id], h2[id] { scroll-margin-top: 16px; }
 .error::before {
   content: "!"; flex: none; width: 16px; height: 16px; margin-top: 1px; border-radius: 50%;
   display: grid; place-items: center;
-  background: var(--bad-fill); color: #fff; font-size: 11px; font-weight: 800;
+  background: var(--bad-fill); color: var(--on-ink); font-size: 11px; font-weight: 800;
 }
 .field--error input, .field--error textarea { border-color: var(--bad-text); background: var(--field-bad); }
 .field--error input:focus, .field--error textarea:focus {
