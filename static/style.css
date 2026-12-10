@@ -231,8 +231,9 @@ h3 { color: var(--ink); }
   display: inline-flex; align-items: center; gap: 6px; min-height: 44px;
   padding: 0 14px; border-radius: var(--radius-sm); white-space: nowrap;
   color: var(--text-2); text-decoration: none; font-weight: 500;
-  transition: background-color 150ms ease, color 150ms ease;
+  transition: background-color 150ms ease, color 150ms ease, transform 160ms var(--ease-out);
 }
+.nav a.nav__new:active { transform: scale(0.97); }
 .nav svg { flex: none; }
 .nav a.active { background: var(--line-soft); color: var(--ink); font-weight: 600; }
 /* «Новый сценарий» -- главная кнопка шапки, справа */
@@ -328,6 +329,12 @@ h3 { color: var(--ink); }
   border-radius: 50%; animation: spin 0.6s linear infinite;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
+/* Кнопки и ссылки: нажатие срабатывает сразу (без ожидания двойного
+   касания); подпись кнопки не выделяется долгим нажатием */
+a, button, summary { touch-action: manipulation; }
+.btn, .nav a, .theme button, .brand, .fold__btn, .stepper__btn, .chips li {
+  -webkit-user-select: none; user-select: none;
+}
 /* Отклик на нажатие у мелких кнопок и ссылок: только фон, без сжатия */
 .stepper__btn:not([aria-disabled="true"]):active,
 .nav a:not(.active, .nav__new):active, .theme button:active {
@@ -340,7 +347,7 @@ h3 { color: var(--ink); }
 .theme-switching *::before, .theme-switching *::after { transition: none !important; }
 @media (prefers-reduced-motion: reduce) {
   .btn { transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease; }
-  .btn:active { transform: none; }
+  .btn:active, .nav a.nav__new:active { transform: none; }
   .is-busy button[type=submit]::before { animation-duration: 2s; }
 }
 
@@ -426,6 +433,10 @@ h3 { color: var(--ink); }
   font-family: var(--mono); font-size: 28px; font-weight: 500; line-height: 1.2; letter-spacing: -0.03em;
   color: var(--ink); font-variant-numeric: tabular-nums;
 }
+/* Длинное число (затраты от 10 млн ₽) меньше по ширине плитки: на
+   телефоне в две колонки оно иначе вылезло бы за плитку */
+.figures > div:has(.figures__value--long) { container-type: inline-size; }
+.figures .figures__value--long { font-size: min(28px, 11.5cqi); }
 .figures__value .ci { font-family: var(--mono); font-size: 13px; font-weight: 400; letter-spacing: 0; }
 .figures .hint { margin-top: 4px; }
 /* Маленький график без осей под показателем: как он шёл по часам */
@@ -445,10 +456,10 @@ h3 { color: var(--ink); }
 .versus__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; }
 .versus__head h2 { margin: 0; font-size: 18px; }
 .versus__head .muted { font-size: 13px; }
-.versus__table {
-  width: 100%; border-collapse: separate; border-spacing: 0;
-  border: 1px solid var(--line); border-radius: 12px; overflow: hidden;
-}
+/* Рамка -- у обёртки: таблица с огромными числами прокручивается в
+   ней, а не раздвигает страницу */
+.versus__wrap { border: 1px solid var(--line); border-radius: 12px; overflow-x: auto; }
+.versus__table { width: 100%; border-collapse: separate; border-spacing: 0; }
 .versus__table thead > tr > * {
   padding: 9px 16px; background: var(--surface-2); text-align: left;
   font-size: 13px; font-weight: 500; color: var(--muted);
@@ -852,10 +863,10 @@ td.num { font-family: var(--mono); }
 /* Как сейчас: контур текущего столбика, когда в таблице другое
    расписание (высота -- из шаблона, она не меняется) */
 .daychart__was {
-  display: none; left: 18%; right: 18%;
+  left: 18%; right: 18%; opacity: 0; transition: opacity 180ms ease;
   border: 1.5px solid var(--line-strong); border-bottom: 0; border-radius: 5px 5px 0 0;
 }
-.daychart.is-trial .daychart__was { display: block; }
+.daychart.is-trial .daychart__was { opacity: 1; }
 .daychart__sim {
   left: 26%; right: 26%; border-radius: 5px 5px 0 0; background: var(--ok-fill);
   transform-origin: bottom;
@@ -1386,6 +1397,7 @@ section[id], h2[id] { scroll-margin-top: 16px; }
   .figures > div { padding: 12px 14px 10px; }
   .figures__value { font-size: 22px; }
   .versus__val { font-size: 16px; }
+  .versus__delta { display: block; margin: 2px 0 0; }
   .versus__table thead > tr > *, .versus__table tbody > tr > * { padding-left: 10px; padding-right: 10px; }
   .form fieldset { grid-template-columns: 1fr; padding: 18px 16px; }
   .params { grid-template-columns: 1fr; padding: 4px 16px; }
@@ -1455,6 +1467,11 @@ section[id], h2[id] { scroll-margin-top: 16px; }
 }
 
 /* Совсем узкий экран (320–400 px) */
+/* Узкий телефон: название рядом с темой не помещается -- остаётся
+   значок (имя ссылки -- в aria-label) */
+@media (max-width: 360px) {
+  .brand__text { display: none; }
+}
 @media (max-width: 400px) {
   /* Пункты меню переносятся на вторую строку, а не уходят за край */
   .nav { flex-wrap: wrap; overflow-x: visible; }

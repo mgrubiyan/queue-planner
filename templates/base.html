@@ -3,6 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  {# Статус-бар и панель браузера на телефоне -- цвета шапки (.top);
+     выбранную в меню тему подставляет static/theme.js #}
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#161a20">
   <title>{% block title %}{% endblock %} · Планировщик окон обслуживания</title>
   {# Значок вкладки -- окна по часам, один час оранжевый (норматив
      нарушен), как на странице сценария; встроен, чтобы не было 404 #}
@@ -36,7 +40,7 @@
    второй строкой (style.css, .top) #}
 <header class="top">
   <div class="top__inner">
-    <a class="brand" href="{{ url_for('main.index') }}">
+    <a class="brand" href="{{ url_for('main.index') }}" aria-label="Планировщик окон — главная">
       <svg class="brand__mark" viewBox="0 0 34 34" aria-hidden="true">
         <rect class="brand__tile" x="0.5" y="0.5" width="33" height="33" rx="8.5"/>
         <rect x="7" y="15" width="4" height="12" rx="1.5" fill="#5b8def"/>
@@ -44,7 +48,7 @@
         <rect x="19" y="7" width="4" height="20" rx="1.5" fill="#ef8a3e"/>
         <rect x="25" y="13" width="4" height="14" rx="1.5" fill="#5b8def"/>
       </svg>
-      <span>Планировщик окон</span>
+      <span class="brand__text">Планировщик окон</span>
     </a>
     <nav class="nav" aria-label="Разделы">
       {% call nav_link(['main.index'], 'Главная') %}{% endcall %}

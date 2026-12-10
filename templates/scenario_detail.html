@@ -97,7 +97,8 @@
       </div>
       <div>
         <dt>затраты на персонал в день</dt>
-        <dd class="figures__value">{{ run.cost_per_day|num(0) }}&nbsp;₽</dd>
+        {% set cost_text = run.cost_per_day|num(0) %}
+        <dd class="figures__value{{ ' figures__value--long' if cost_text|length > 7 }}">{{ cost_text }}&nbsp;₽</dd>
         <dd class="hint">{{ run.paid_hours|num }}&nbsp;ч оплачено</dd>
       </div>
     </dl>
@@ -165,6 +166,7 @@
         <h2 id="versus-title">Подобранное расписание</h2>
         <span class="muted">сохранено к сценарию{% if evaluations %} · подбор проверил {{ evaluations }}&nbsp;{{ plural(evaluations, 'вариант', 'варианта', 'вариантов') }}{% endif %}</span>
       </div>
+      <div class="versus__wrap">
       <table class="versus__table">
         <thead><tr><td></td><th scope="col">Сейчас</th><th scope="col">Подобранное</th></tr></thead>
         <tbody>
@@ -179,6 +181,7 @@
             <td class="versus__val">{{ pr.cost_per_day|num(0) }}&nbsp;₽{% if pair.days == scenario.days %} <span class="versus__delta">{{ signed(pr.cost_per_day - run.cost_per_day, 0) }}</span>{% endif %}</td></tr>
         </tbody>
       </table>
+      </div>
       {% if pair.days != scenario.days %}
         <p class="hint">Подобранное посчитано на {{ pair.days }}&nbsp;{{ plural(pair.days, 'дне', 'днях', 'днях') }}
           (сценарий большой), текущее — на {{ scenario.days }}: разницу
@@ -200,6 +203,7 @@
         <h2 id="versus-title">Что дал подбор</h2>
         <span class="muted">худший {{ scenario.unit }} до и после подбора, затраты и часы</span>
       </div>
+      <div class="versus__wrap">
       <table class="versus__table">
         <thead><tr><td></td><th scope="col">Исходный</th><th scope="col">Подобранное</th></tr></thead>
         <tbody>
@@ -214,6 +218,7 @@
             <td class="versus__val">{{ run.cost_per_day|num(0) }}&nbsp;₽ <span class="versus__delta">{{ signed(cost_delta, 0) }}{% if source.cost_per_day > 0 %} ({{ signed(100 * cost_delta / source.cost_per_day, 0) }}&nbsp;%){% endif %}</span></td></tr>
         </tbody>
       </table>
+      </div>
       {% if origin %}
       <div class="actions">
         <a class="btn" href="{{ url_for('main.detail', scenario_id=origin.id) }}">Исходный сценарий</a>
