@@ -66,6 +66,7 @@
     const mode = role("mode");
     const status = role("status");
     const save = role("save");
+    const reset = role("reset");
     const copyUrl = save.href;
     const worstBox = role("worst");
     const costBox = role("cost");
@@ -147,6 +148,9 @@
       const wanted = key(windows);
       const fresh = results.get(wanted);
       const trial = wanted !== currentKey;
+      // «Как сейчас» -- только когда есть к чему возвращаться. Не
+      // disabled: так фокус с клавиатуры не слетает с нажатой кнопки
+      reset.setAttribute("aria-disabled", String(!trial));
       // Вернулись к уже посчитанным окнам («Как сейчас») -- их и рисуем
       if (fresh) shown = fresh;
       chart.classList.toggle("is-stale", !fresh);
@@ -350,7 +354,9 @@
       render();
       request();
     }
-    role("reset").addEventListener("click", () => apply(current));
+    reset.addEventListener("click", () => {
+      if (reset.getAttribute("aria-disabled") !== "true") apply(current);
+    });
     role("erlang").addEventListener("click", () =>
       apply(erlangSchedule(arrivals, slot, service, limit, room)));
     role("live").addEventListener("click", () => {
