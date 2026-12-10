@@ -173,7 +173,7 @@
       reset.setAttribute("aria-disabled", String(!trial));
       pairButton?.setAttribute("aria-disabled", String(paired));
       // Переключатель расписаний (.seg): выбранная кнопка -- плашкой
-      erlangButton.setAttribute("aria-pressed", String(wanted === erlangKey));
+      erlangButton.setAttribute("aria-pressed", String(trial && wanted === erlangKey));
       // Вернулись к уже посчитанным окнам («Как сейчас») -- их и рисуем
       if (fresh) shown = fresh;
       chart.classList.toggle("is-stale", !fresh);

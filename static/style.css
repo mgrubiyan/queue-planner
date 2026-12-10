@@ -306,15 +306,13 @@ h3 { color: var(--ink); }
   border-radius: 12px; background: var(--line-soft);
 }
 .seg form { margin: 0; display: flex; }
-.seg .btn {
-  min-height: 40px; padding: 0 16px; border: 0; border-radius: 9px;
-  background: transparent; color: var(--text-2);
-}
+.seg:not(:has(> :not([hidden]))) { display: none; }
+.seg .btn { min-height: 40px; padding: 0 16px; border: 0; border-radius: 9px; }
+.seg .btn:not(.btn--primary) { background: transparent; color: var(--text-2); }
 .seg .btn:is([aria-disabled="true"], [aria-pressed="true"]) {
   opacity: 1; cursor: default; transform: none; color: var(--ink);
   background: var(--surface); box-shadow: 0 1px 2px rgb(0 0 0 / 0.1), 0 0 0 1px var(--line);
 }
-.seg .btn--primary { background: var(--ink); color: var(--on-ink); }
 @media (hover: hover) and (pointer: fine) {
   .seg .btn:where(:not([aria-disabled="true"], [aria-pressed="true"], .btn--primary)):hover {
     color: var(--ink); background: color-mix(in srgb, var(--surface) 60%, transparent);
@@ -457,13 +455,14 @@ h3 { color: var(--ink); }
 }
 .versus__table tbody > tr > * { padding: 12px 16px; border-top: 1px solid var(--line); }
 .versus__table tbody th { text-align: left; font-weight: 400; color: var(--text-2); font-size: 14px; }
-.versus__table td.num {
-  text-align: left !important; font-size: 19px; font-weight: 500; color: var(--ink);
-  letter-spacing: -0.02em; white-space: nowrap;
+.versus__val {
+  font-family: var(--mono); font-size: 19px; font-weight: 500; color: var(--ink);
+  font-variant-numeric: tabular-nums; letter-spacing: -0.02em; white-space: nowrap;
 }
-.versus__table td.good { color: var(--ok); }
-.versus__table td.bad { color: var(--bad-text); }
-.versus__table .delta { display: inline; margin: 0 0 0 4px; font-size: 13px; letter-spacing: 0; }
+.versus__val.good { color: var(--ok); }
+.versus__val.bad { color: var(--bad-text); }
+.versus__delta { margin-left: 4px; font-size: 13px; font-weight: 500; letter-spacing: 0; color: var(--muted); }
+.versus .hint { margin: 0; }
 .versus .actions { margin-top: auto; }
 
 /* Разделы страницы сценария пронумерованы, как в отчёте */
@@ -483,9 +482,8 @@ h3 { color: var(--ink); }
 .summary--bad .gauge__track { background: var(--track-bad); }
 .gauge__fill {
   position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px;
-  background: var(--ok);
+  background: var(--state);
 }
-.summary--bad .gauge__fill { background: var(--bad-fill); }
 .gauge__fill {
   clip-path: inset(0 0 0 0 round 999px); transition: clip-path 500ms var(--ease-out);
 }
@@ -501,8 +499,6 @@ h3 { color: var(--ink); }
    у левого края выровнена влево, у правого -- вправо, за панель не
    вылезает (transform задаётся в шаблоне) */
 .gauge__scale span { position: absolute; top: 0; white-space: nowrap; }
-/* Верхняя подпись не должна касаться риски норматива (она выше дорожки) */
-.gauge__scale:first-child { margin: 0 0 10px; }
 .gauge__scale .gauge__limit-label { color: var(--ink); font-weight: 600; }
 
 /* ---------- Главная ---------- */
@@ -659,7 +655,6 @@ td.num { font-family: var(--mono); }
   white-space: nowrap; cursor: help;
 }
 .card__value .ci { font-size: 0.56em; font-weight: 500; margin-left: 2px; }
-/* «Что изменил подбор»: три итога -- ожидание, затраты, часы */
 
 /* ---------- День по часам ----------
    Таблица «вывернута»: часы -- столбцы, показатели -- строки. Так день
@@ -760,8 +755,10 @@ td.num { font-family: var(--mono); }
 
 /* «Живой день» (static/live.js) */
 .live[hidden] { display: none; }
-.live__halls { display: grid; gap: 12px; }
-.live__halls--two { grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); }
+.live__halls {
+  display: grid; gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+}
 .live__hall {
   display: flex; flex-direction: column;
   background: var(--chart-bg); border: 1px solid var(--line);
@@ -1386,7 +1383,7 @@ section[id], h2[id] { scroll-margin-top: 16px; }
   .figures { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .figures > div { padding: 12px 14px 10px; }
   .figures__value { font-size: 22px; }
-  .versus__table td.num { font-size: 16px; }
+  .versus__val { font-size: 16px; }
   .versus__table thead > tr > *, .versus__table tbody > tr > * { padding-left: 10px; padding-right: 10px; }
   .form fieldset { grid-template-columns: 1fr; padding: 18px 16px; }
   .params { grid-template-columns: 1fr; padding: 4px 16px; }

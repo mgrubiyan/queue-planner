@@ -17,10 +17,8 @@
     <h1>{{ scenario.name }}</h1>
     {% if scenario.description %}<p class="muted">{{ scenario.description }}</p>{% endif %}
     {% if run %}
-      {% set per_day = run.customers_per_day|round|int %}
       <ul class="chips" aria-label="Коротко о сценарии">
         <li>{{ scenario.time_range }}</li>
-        <li>{{ run.customers_per_day|num(0) }}&nbsp;{{ plural(per_day, 'клиент', 'клиента', 'клиентов') }} в&nbsp;день</li>
         <li>обслуживание {{ scenario.mean_service|num }}&nbsp;мин</li>
         <li>норматив {{ scenario.wait_limit|num }}&nbsp;мин</li>
         <li>{{ scenario.days }}&nbsp;{{ plural(scenario.days, 'день', 'дня', 'дней') }} имитации</li>
@@ -138,7 +136,7 @@
     </div>
     {# Пояснение: результат в пределах погрешности; подбор -- в «По часам» #}
     {% set close = run.near_limit() %}
-    {% if close or not (ok or plan) %}
+    {% if close or not (ok or plan or pair) %}
       <p class="summary__text">
         {% if close and ok %}
           Запас до норматива меньше погрешности моделирования
@@ -151,7 +149,7 @@
           (±&nbsp;{{ minutes(run.worst_hour_ci, scale=worst) }}) — результат на границе
           норматива.
         {% endif %}
-        {% if not (ok or plan) and not pair %}Подобрать расписание — в разделе
+        {% if not (ok or plan or pair) %}Подобрать расписание — в разделе
         <a href="#hours">«По {{ units_dat }}»</a>.{% endif %}
       </p>
     {% endif %}
@@ -171,16 +169,21 @@
         <thead><tr><td></td><th scope="col">Сейчас</th><th scope="col">Подобранное</th></tr></thead>
         <tbody>
           <tr><th scope="row">Худший {{ scenario.unit }}, 95&nbsp;% ждут</th>
-            <td class="num {{ 'good' if ok else 'bad' }}">{{ minutes(worst, limit) }}</td>
-            <td class="num {{ 'good' if pr.worst_hourly_p95 <= limit else 'bad' }}">{{ minutes(pr.worst_hourly_p95, limit) }}</td></tr>
+            <td class="versus__val {{ 'good' if ok else 'bad' }}">{{ minutes(worst, limit) }}</td>
+            <td class="versus__val {{ 'good' if pr.worst_hourly_p95 <= limit else 'bad' }}">{{ minutes(pr.worst_hourly_p95, limit) }}</td></tr>
           <tr><th scope="row">Окно-часов в день</th>
-            <td class="num">{{ scenario.window_hours|hours }}</td>
-            <td class="num">{{ pair.window_hours|hours }}</td></tr>
+            <td class="versus__val">{{ scenario.window_hours|hours }}</td>
+            <td class="versus__val">{{ pair.window_hours|hours }}</td></tr>
           <tr><th scope="row">Затраты в день</th>
-            <td class="num">{{ run.cost_per_day|num(0) }}&nbsp;₽</td>
-            <td class="num">{{ pr.cost_per_day|num(0) }}&nbsp;₽ <span class="delta">{{ signed(pr.cost_per_day - run.cost_per_day, 0) }}</span></td></tr>
+            <td class="versus__val">{{ run.cost_per_day|num(0) }}&nbsp;₽</td>
+            <td class="versus__val">{{ pr.cost_per_day|num(0) }}&nbsp;₽{% if pair.days == scenario.days %} <span class="versus__delta">{{ signed(pr.cost_per_day - run.cost_per_day, 0) }}</span>{% endif %}</td></tr>
         </tbody>
       </table>
+      {% if pair.days != scenario.days %}
+        <p class="hint">Подобранное посчитано на {{ pair.days }}&nbsp;{{ plural(pair.days, 'дне', 'днях', 'днях') }}
+          (сценарий большой), текущее — на {{ scenario.days }}: разницу
+          затрат на одной выборке покажет «Показать по {{ units_dat }}».</p>
+      {% endif %}
       <div class="actions">
         <a class="btn btn--primary" href="{{ url_for('main.detail', scenario_id=scenario.id, show='plan', _anchor='hours') }}">Показать по {{ units_dat }}</a>
         <a class="btn" href="{{ url_for('main.detail', scenario_id=pair.id) }}">Открыть как сценарий</a>
@@ -201,14 +204,14 @@
         <thead><tr><td></td><th scope="col">Исходный</th><th scope="col">Подобранное</th></tr></thead>
         <tbody>
           <tr><th scope="row">Худший {{ scenario.unit }}, 95&nbsp;% ждут</th>
-            <td class="num {{ 'good' if before <= limit else 'bad' }}">{{ minutes(before, limit) }}</td>
-            <td class="num {{ 'good' if ok else 'bad' }}">{{ minutes(worst, limit) }}</td></tr>
+            <td class="versus__val {{ 'good' if before <= limit else 'bad' }}">{{ minutes(before, limit) }}</td>
+            <td class="versus__val {{ 'good' if ok else 'bad' }}">{{ minutes(worst, limit) }}</td></tr>
           <tr><th scope="row">Оплачено часов</th>
-            <td class="num">{{ source.paid_hours|num }}</td>
-            <td class="num">{{ run.paid_hours|num }} <span class="delta">{{ signed(run.paid_hours - source.paid_hours) }}</span></td></tr>
+            <td class="versus__val">{{ source.paid_hours|num }}</td>
+            <td class="versus__val">{{ run.paid_hours|num }} <span class="versus__delta">{{ signed(run.paid_hours - source.paid_hours) }}</span></td></tr>
           <tr><th scope="row">Затраты в день</th>
-            <td class="num">{{ source.cost_per_day|num(0) }}&nbsp;₽</td>
-            <td class="num">{{ run.cost_per_day|num(0) }}&nbsp;₽ <span class="delta">{{ signed(cost_delta, 0) }}{% if source.cost_per_day > 0 %} ({{ signed(100 * cost_delta / source.cost_per_day, 0) }}&nbsp;%){% endif %}</span></td></tr>
+            <td class="versus__val">{{ source.cost_per_day|num(0) }}&nbsp;₽</td>
+            <td class="versus__val">{{ run.cost_per_day|num(0) }}&nbsp;₽ <span class="versus__delta">{{ signed(cost_delta, 0) }}{% if source.cost_per_day > 0 %} ({{ signed(100 * cost_delta / source.cost_per_day, 0) }}&nbsp;%){% endif %}</span></td></tr>
         </tbody>
       </table>
       {% if origin %}

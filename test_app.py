@@ -708,7 +708,7 @@ class AppTest(unittest.TestCase):
         page = self.client.get(f"/scenarios/{new_id}").get_data(as_text=True)
         # Итог подбора сразу под вердиктом: окон стало больше -- дороже
         self.assertIn("до и после подбора", page)
-        self.assertRegex(page, r'class="delta">\+')
+        self.assertRegex(page, r'class="versus__delta">\+')
         self.assertIn(f'href="/scenarios/{source_id}">«Тестовый пункт»</a>',
                       page)
         self.assertIn(f'href="/compare?ids={source_id}&amp;ids={new_id}"',
