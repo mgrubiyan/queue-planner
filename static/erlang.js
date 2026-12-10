@@ -1,18 +1,19 @@
 // Формула Эрланга C в браузере -- как erlang.py и initial_schedule
-// в planner.py. Общая для формы (hours.js) и ползунков (sandbox.js):
-// подключается раньше них.
+// в planner.py, и longWait. Общие для формы (hours.js), ползунков
+// (sandbox.js) и подбора (planner.js): подключается раньше них.
 
 // Долгое ожидание (перегрузка) -- в часах или сутках, как макрос
 // minutes в _macros.html: от 1000 мин -- «17,8 ч», от 48 ч -- «72 сут».
 // Короче -- null: минуты каждый пишет сам (с нормативом или без).
+const longWaitFormat = [0, 1].map((d) => new Intl.NumberFormat("ru-RU", {
+  minimumFractionDigits: d, maximumFractionDigits: d,
+}));
 function longWait(minutes) {
-  const fixed = (v, d) => v.toLocaleString("ru-RU", {
-    minimumFractionDigits: d, maximumFractionDigits: d,
-  });
   if (minutes >= 2880) {
-    return `${fixed(minutes / 1440, minutes >= 14400 ? 0 : 1)}\u00a0сут`;
+    const days = longWaitFormat[minutes >= 14400 ? 0 : 1];
+    return `${days.format(minutes / 1440)}\u00a0сут`;
   }
-  if (minutes >= 1000) return `${fixed(minutes / 60, 1)}\u00a0ч`;
+  if (minutes >= 1000) return `${longWaitFormat[1].format(minutes / 60)}\u00a0ч`;
   return null;
 }
 

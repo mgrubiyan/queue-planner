@@ -810,6 +810,18 @@ class AppTest(unittest.TestCase):
             27.5: "27,5 мин|27,5", 999.9: "999,9 мин|999,9",
             1067.6: "17,8 ч|17,8 ч", 2880: "2,0 сут|2,0 сут",
             103597.5: "72 сут|72 сут"})
+        # Погрешность -- в единицах самого ожидания; ноль не показан
+        margin = self.app.jinja_env.from_string(
+            '{% from "_macros.html" import wait_margin %}'
+            "{{ wait_margin(v, m)|striptags }}")
+
+        def show(v, m):
+            return margin.render(v=v, m=m).replace("\xa0", " ")
+        self.assertEqual(show(27.5, 1.94), "± 1,9")
+        self.assertEqual(show(103597.5, 430), "")
+        self.assertEqual(show(103597.5, 900), "± 1 сут")
+        self.assertEqual(show(1067.6, 12), "± 0,2 ч")
+        self.assertEqual(show(27.5, 0.02), "")
 
     def test_compare_name_with_dollar_signs(self):
         # «$» в названии -- не формула matplotlib.

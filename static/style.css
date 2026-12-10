@@ -767,6 +767,8 @@ h3 { color: var(--ink); }
               transform 500ms var(--ease-out) min(calc(var(--k, 0) * 30ms), 300ms);
 }
 .daychart.is-waiting .daychart__sim { transform: scaleY(0); }
+/* На бумаге -- сразу, даже если график ещё не показывался на экране */
+@media print { .daychart.is-waiting .daychart__sim { transform: none; } }
 .daychart__sim.is-bad { background: var(--bad-fill); }
 .daychart__wrap.is-stale .daychart__sim { opacity: 0.3; }
 .daychart__wrap.is-stale .daychart__val { opacity: 0.5; }
@@ -1286,12 +1288,6 @@ section[id], h2[id] { scroll-margin-top: 16px; }
   .params dt { padding-bottom: 0; border-bottom: 0; }
   .panel, .example { padding: 16px; }
   .footer { margin-top: 40px; }
-}
-
-/* На бумаге столбики «По часам» видны, даже если график ещё не
-   показывался на экране (is-waiting) */
-@media print {
-  .daychart.is-waiting .daychart__sim { transform: none; }
 }
 
 @media (max-width: 600px) {

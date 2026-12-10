@@ -5,25 +5,34 @@
    («± 0,0») -- ничего не выводится. #}
 {% macro error_margin(value, scale=1, digits=1) -%}
   {%- if value and (value * scale)|round(digits) > 0 -%}
-    <span class="ci" title="Погрешность моделирования: половина 95&nbsp;% доверительного интервала">±&nbsp;{{ (value * scale)|num(digits) }}</span>
+    {{ ci((value * scale)|num(digits)) }}
   {%- endif -%}
+{%- endmacro %}
+
+{% macro ci(text) -%}
+  <span class="ci" title="Погрешность моделирования: половина 95&nbsp;% доверительного интервала">±&nbsp;{{ text }}</span>
 {%- endmacro %}
 
 {# Длительность ожидания. При перегрузке очередь копится сутками, и
    «103 597,5 мин» не читается и не помещается в ячейку: от 1000 мин --
    часы, от 48 ч -- сутки, всегда с единицей. Меньше 1000 мин -- минуты
    (с нормативом limit -- как фильтр wait); unit=false -- без «мин», когда
-   единица уже в заголовке. То же в JS -- longWait в static/erlang.js. #}
-{% macro minutes(v, limit=none, unit=true) -%}
-  {%- if v >= 2880 -%}{{ (v / 1440)|num(0 if v >= 14400 else 1) }}&nbsp;сут
-  {%- elif v >= 1000 -%}{{ (v / 60)|num }}&nbsp;ч
+   единица уже в заголовке. scale -- величина, по которой выбрать единицу
+   (погрешность и разница пишутся в единицах самого ожидания). Правило
+   единиц -- только здесь; то же в JS -- longWait в static/erlang.js. #}
+{% macro minutes(v, limit=none, unit=true, scale=none) -%}
+  {%- set by = v if scale is none else scale -%}
+  {%- if by >= 2880 -%}{{ (v / 1440)|num(0 if by >= 14400 else 1) }}&nbsp;сут
+  {%- elif by >= 1000 -%}{{ (v / 60)|num }}&nbsp;ч
   {%- else -%}{{ v|wait(limit) if limit is not none else v|num }}{% if unit %}&nbsp;мин{% endif %}
   {%- endif -%}
 {%- endmacro %}
 
-{# Погрешность ожидания v -- в тех же единицах, что показывает minutes(v) #}
+{# Погрешность ожидания v в его же единицах: «± 1,9», «± 0,3 сут».
+   Округлилась до нуля -- ничего, как у error_margin. #}
 {% macro wait_margin(v, margin) -%}
-  {{ error_margin(margin, 1 / 1440 if v >= 2880 else (1 / 60 if v >= 1000 else 1)) }}
+  {%- set text = minutes(margin or 0, unit=false, scale=v) -%}
+  {%- if (text|string).split("&nbsp;")[0] not in ("0", "0,0") -%}{{ ci(text) }}{%- endif -%}
 {%- endmacro %}
 
 {# Слово после числа в нужной форме: 1 окно-час, 2 окно-часа, 5 окно-часов.
@@ -60,11 +69,16 @@
 {# Маленький график без осей для показателя дня: значения по часам
    (интервалам), линия с заливкой. Для экранной читалки и подсказки --
    то же словами: «<what>: от <min> до <max><unit>». Из одного значения
-   линии не выйдет -- тогда ничего. #}
-{% macro sparkline(values, what, unit="") -%}
+   линии не выйдет -- тогда ничего. fmt -- свой формат чисел подписи
+   (макрос, например minutes), тогда unit не нужен. #}
+{% macro sparkline(values, what, unit="", fmt=none) -%}
   {%- if values|length > 1 -%}
   {%- set top = values|max or 1 -%}
-  {%- set label = what ~ ": от " ~ (values|min)|num ~ " до " ~ (values|max)|num ~ unit -%}
+  {%- if fmt -%}
+    {%- set label = what ~ ": от " ~ fmt(values|min)|striptags ~ " до " ~ fmt(values|max)|striptags -%}
+  {%- else -%}
+    {%- set label = what ~ ": от " ~ (values|min)|num ~ " до " ~ (values|max)|num ~ unit -%}
+  {%- endif -%}
   {%- set step = 100 / (values|length - 1) -%}
   {%- set points -%}
     {%- for v in values %}{{ (loop.index0 * step)|round(2) }},{{ (29 - 26 * v / top)|round(2) }} {% endfor -%}
