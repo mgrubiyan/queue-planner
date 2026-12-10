@@ -380,12 +380,31 @@ def compare_chart(names: list, p95: list, costs: list,
     fig = Figure(figsize=(10, 1.4 + 0.5 * len(names)))
     left, right = fig.subplots(1, 2)
     y = range(len(names))
-    xerr = _error_bars(errors, p95) if errors and any(errors) else None
+    # Шкала -- не дальше CAP нормативов, как на графике по часам:
+    # перегрузка (десятки суток) иначе прячет остальные полосы.
+    # Обрезанная полоса -- с разрывом, её значение подписано у конца.
+    top = CAP * limit if limit and max(p95) > CAP * limit else None
+    shown = [min(v, top) for v in p95] if top else p95
     # Норматив у сценариев разный -- цвет по нему не определить
     colors = ([state_color(v, limit) for v in p95] if limit is not None
               else NEUTRAL_COLOR)
-    left.barh(list(y), p95, height=0.6, color=colors, xerr=xerr,
-              capsize=3, error_kw={"ecolor": TEXT_COLOR, "elinewidth": 1})
+    left.barh(list(y), shown, height=0.6, color=colors)
+    # «Усы» погрешности -- у необрезанных полос: у обрезанной её не видно
+    marked = [k for k, e in enumerate(errors or [])
+              if e and not (top and p95[k] > top)]
+    if marked:
+        left.errorbar([p95[k] for k in marked], marked, fmt="none",
+                      xerr=_error_bars([errors[k] for k in marked],
+                                       [p95[k] for k in marked]),
+                      ecolor=TEXT_COLOR, elinewidth=1, capsize=3)
+    for k, v in enumerate(p95 if top else []):
+        if v > top:
+            left.plot([top * 0.9] * 2, [k - 0.3, k + 0.3],
+                      color=SURFACE_COLOR, linewidth=2.5)
+            left.text(top, k, " " + format_wait_text(v), va="center",
+                      ha="left", fontsize=8)
+    if top:
+        left.set_xlim(0, top * 1.25)
     if limit is not None:
         left.axvline(limit, color=LIMIT_COLOR, linestyle="--")
         # Подпись над графиком, а не легендой: легенда закрывала полосы.
@@ -410,9 +429,12 @@ def compare_chart(names: list, p95: list, costs: list,
     right.set_yticks(list(y), [""] * len(names))
     right.invert_yaxis()
     right.set_xlabel("затраты на персонал, руб./день")
-    # 12000 -> «12 000», как в таблицах на странице.
-    right.xaxis.set_major_formatter(
-        FuncFormatter(lambda x, _: format_number(x, 0)))
+    # 12000 -> «12 000», как в таблицах на странице; от 10 млн -- «40 млн»:
+    # девятизначные подписи (перегрузка) слипались
+    millions = max(costs) >= 1e7
+    right.xaxis.set_major_formatter(FuncFormatter(
+        lambda x, _: f"{format_number(x / 1e6, 0)} млн" if millions
+        else format_number(x, 0)))
     # Не больше пяти делений: «10 000 12 000 14 000» иначе слипаются.
     right.xaxis.set_major_locator(MaxNLocator(nbins=5))
     right.grid(axis="x", alpha=0.3)

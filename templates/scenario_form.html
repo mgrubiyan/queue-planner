@@ -36,6 +36,7 @@
       <label for="close_hour">Время закрытия</label>
       <input id="close_hour" type="time" step="900">
       <small class="hint">День — до {{ max_hours }}&nbsp;ч, не позже полуночи</small>
+      <small class="error" data-role="midnight" hidden></small>
     </div>
     {{ render_field(form.max_windows, inputmode="numeric") }}
     {{ render_field(form.mean_service, inputmode="decimal") }}
@@ -110,4 +111,19 @@
 </form>
 <script src="{{ url_for('static', filename='erlang.js') }}" defer></script>
 <script src="{{ url_for('static', filename='hours.js') }}" defer></script>
+{% if form.errors %}
+{# Форма вернулась с ошибками: показать первую и поставить в неё фокус
+   (после hours.js -- он заменяет поля потока и окон таблицей) #}
+<script>
+  addEventListener("DOMContentLoaded", () => {
+    const field = [...document.querySelectorAll(".field--error")]
+      .find((f) => f.offsetParent !== null);
+    if (!field) return;
+    field.scrollIntoView({ block: "center" });
+    const control = [...field.querySelectorAll("input, select, textarea")]
+      .find((c) => c.type !== "hidden" && c.offsetParent !== null);
+    control?.focus({ preventScroll: true });
+  });
+</script>
+{% endif %}
 {% endblock %}

@@ -23,6 +23,7 @@
   <script src="{{ url_for('static', filename='theme.js') }}" defer></script>
 </head>
 <body>
+<a class="skip-link" href="#main">Перейти к содержимому</a>
 {# Пункт меню; endpoints -- страницы, на которых он подсвечен #}
 {% macro nav_link(endpoints, label, extra='') -%}
   {%- set current = request.endpoint in endpoints -%}
@@ -58,7 +59,7 @@
   </aside>
 
   <div class="main">
-    <main class="content {% block content_class %}{% endblock %}">
+    <main class="content {% block content_class %}{% endblock %}" id="main" tabindex="-1">
       {% with messages = get_flashed_messages(with_categories=true) %}
         {% for category, message in messages %}
           {% if category.startswith('undo:') %}

@@ -13,6 +13,12 @@
   </div>
 </div>
 {% if scenarios %}
+  {# Сценарии уже выбраны -- список свёрнут: на телефоне он иначе занимает
+     несколько экранов перед таблицей #}
+  {% if chosen %}
+  <details class="method compare-pick">
+    <summary>Выбрать другие сценарии · отмечено {{ chosen|length }}</summary>
+  {% endif %}
   <form method="get" class="compare-form">
     {% for s in scenarios %}
       <label class="check">
@@ -23,6 +29,7 @@
     {% endfor %}
     <button class="btn btn--primary" type="submit">Сравнить</button>
   </form>
+  {% if chosen %}</details>{% endif %}
 
   {% if too_many %}
     <p class="muted">Сравнить можно не больше {{ max_compare }} сценариев

@@ -189,6 +189,14 @@ h3 { color: var(--ink); }
   position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
   overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
 }
+/* Первая остановка Tab: мимо меню сразу к содержимому; видна только в фокусе */
+.skip-link {
+  position: absolute; left: 12px; top: -48px; z-index: 100; padding: 8px 14px;
+  background: var(--surface); color: var(--text); border-radius: var(--radius);
+  border: 1px solid var(--line-strong); box-shadow: var(--shadow);
+}
+.skip-link:focus { top: 12px; }
+main:focus { outline: none; }
 
 /* ---------- Каркас: меню слева, содержимое справа ----------
    flex-wrap: когда рядом не помещаются 252 + 548 px, меню уходит
@@ -1049,6 +1057,10 @@ section[id], h2[id] { scroll-margin-top: 16px; }
   border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow);
 }
 .compare-form .btn { grid-column: 1 / -1; justify-self: start; margin-top: 6px; }
+.compare-pick { margin: 0 0 16px; }
+.compare-pick .compare-form {
+  margin: 0; padding: 0 0 20px; background: none; border: 0; box-shadow: none;
+}
 .check {
   display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 14px;
   border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface);
