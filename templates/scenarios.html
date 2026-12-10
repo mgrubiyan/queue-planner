@@ -3,12 +3,32 @@
 {% block title %}Сценарии{% endblock %}
 
 {% block content %}
+{# «Новый сценарий» -- в шапке сайта #}
 <div class="page-head page-head--inline">
   <h1>Сценарии</h1>
-  <a class="btn btn--primary" href="{{ url_for('main.create') }}">Новый сценарий</a>
 </div>
 {% if scenarios %}
-  {{ scenario_table(scenarios) }}
+  {# Сводка: сколько сценариев укладываются в норматив #}
+  {% set ns = namespace(ok=0, bad=0, pairs=0) %}
+  {% for s in scenarios %}
+    {% if scenarios.paired(s) %}{% set ns.pairs = ns.pairs + 1 %}{% endif %}
+    {% if s.latest %}
+      {% if s.latest.meets_limit() %}{% set ns.ok = ns.ok + 1 %}{% else %}{% set ns.bad = ns.bad + 1 %}{% endif %}
+    {% endif %}
+  {% endfor %}
+  <dl class="figures">
+    <div><dt>сценариев</dt><dd class="figures__value">{{ scenarios|length }}</dd></div>
+    <div><dt>норматив выполнен</dt><dd class="figures__value good">{{ ns.ok }}</dd></div>
+    <div><dt>норматив нарушен</dt><dd class="figures__value bad">{{ ns.bad }}</dd></div>
+    <div><dt>с подобранным расписанием</dt><dd class="figures__value">{{ ns.pairs }}</dd></div>
+  </dl>
+  {# Отмеченные строки -- на страницу сравнения: флажки в таблице
+     привязаны к этой форме атрибутом form #}
+  <form class="pick-bar" id="compare-pick" method="get" action="{{ url_for('main.compare') }}">
+    <p class="muted">Отметьте сценарии, чтобы сравнить их на одном графике.</p>
+    <button class="btn" type="submit">Сравнить выбранные</button>
+  </form>
+  {{ scenario_table(scenarios, pick='compare-pick') }}
 {% else %}
   <p class="muted">Сценариев пока нет.</p>
 {% endif %}

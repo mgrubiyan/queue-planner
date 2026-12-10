@@ -1037,6 +1037,10 @@ class AppTest(unittest.TestCase):
         pair_at = rows.index(f'href="/scenarios/{plan_id}"')
         self.assertLess(source_at, pair_at)
         self.assertIn('class="row--pair"', rows[source_at:pair_at])
+        # Флажки строк отправляют отмеченные сценарии на сравнение
+        self.assertIn('id="compare-pick" method="get" action="/compare"', rows)
+        self.assertIn(f'name="ids" value="{plan_id}" form="compare-pick"',
+                      rows)
 
         # «Живой день»: подобранное с ползунков -- зал «Подобранное»
         with self.app.app_context():

@@ -20,13 +20,15 @@
       Страница устарела. Проверьте данные и нажмите кнопку ещё раз.
     </div>
   {% endif %}
+  <div class="form-cols">
+  <div class="form-main">
   <fieldset>
-    <legend><span class="legend__num" aria-hidden="true">1</span>Описание</legend>
+    <legend><span class="legend__num" aria-hidden="true">01</span>Описание</legend>
     {{ render_field(form.name, wide=true) }}
     {{ render_field(form.description, wide=true, rows=2) }}
   </fieldset>
   <fieldset>
-    <legend><span class="legend__num" aria-hidden="true">2</span>Режим работы</legend>
+    <legend><span class="legend__num" aria-hidden="true">02</span>Режим работы</legend>
     {{ render_field(form.open_hour, inputmode="numeric") }}
     {{ render_field(form.open_minute) }}
     {# Время закрытия -- только для редактора таблицы (static/hours.js):
@@ -43,7 +45,7 @@
     {{ render_field(form.service_cv, wide=true) }}
   </fieldset>
   <fieldset>
-    <legend><span class="legend__num" aria-hidden="true">3</span>Поток и окна</legend>
+    <legend><span class="legend__num" aria-hidden="true">03</span>Поток и окна</legend>
     {{ render_field(form.slot_minutes, wide=true) }}
     {# Поля, которые читает сервер. С JavaScript вместо них показывается
        таблица по интервалам, а списки заполняются из неё автоматически. #}
@@ -99,7 +101,7 @@
     </div>
   </fieldset>
   <fieldset>
-    <legend><span class="legend__num" aria-hidden="true">4</span>Сотрудники и норматив</legend>
+    <legend><span class="legend__num" aria-hidden="true">04</span>Сотрудники и норматив</legend>
     {{ render_field(form.shift_hours, inputmode="numeric") }}
     {{ render_field(form.window_cost, inputmode="decimal") }}
     {{ render_field(form.wait_limit, inputmode="decimal") }}
@@ -107,6 +109,22 @@
   <div class="actions">
     {{ form.submit(class_="btn btn--primary") }}
     <a class="btn" href="{{ cancel_url or url_for('main.scenario_list') }}">Отмена</a>
+  </div>
+  </div>
+  {# Оценка по формуле -- сразу, пока заполняют таблицу (hours.js);
+     без JS её нечем считать, и блок не показывается #}
+  <aside class="estimate" data-role="erlang-summary" aria-labelledby="estimate-title" hidden>
+    <h2 id="estimate-title">Оценка по формуле Эрланга&nbsp;C</h2>
+    <p class="estimate__verdict" data-role="estimate-verdict" aria-live="polite"></p>
+    <dl class="estimate__list">
+      <div><dt data-role="estimate-worst-label">Худший интервал, 95&nbsp;% ждут</dt><dd data-role="estimate-worst">—</dd></div>
+      <div><dt>Норматив нарушен</dt><dd data-role="estimate-bad">—</dd></div>
+      <div><dt>Загрузка окон за день</dt><dd data-role="estimate-load">—</dd></div>
+    </dl>
+    <p class="hint">Формула считает каждый интервал отдельно и не знает,
+      что очередь переходит в следующий. Точный ответ даст имитация после
+      сохранения.</p>
+  </aside>
   </div>
 </form>
 <script src="{{ url_for('static', filename='erlang.js') }}" defer></script>
