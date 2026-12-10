@@ -810,6 +810,10 @@ class AppTest(unittest.TestCase):
             27.5: "27,5 мин|27,5", 999.9: "999,9 мин|999,9",
             1067.6: "17,8 ч|17,8 ч", 2880: "2,0 сут|2,0 сут",
             103597.5: "72 сут|72 сут"})
+        # Подписи графиков -- по тем же порогам
+        from formatting import format_wait_text
+        for v in (1067.6, 2880, 103597.5):
+            self.assertEqual(format_wait_text(v), shown[v].split("|")[0])
         # Погрешность -- в единицах самого ожидания; ноль не показан
         margin = self.app.jinja_env.from_string(
             '{% from "_macros.html" import wait_margin %}'
@@ -1051,6 +1055,16 @@ class AppTest(unittest.TestCase):
         svg = base64.b64decode(charts.compare_chart(
             ["🎄", "Касса"], [1, 2], [100, 200], [None, None])).decode()
         self.assertIn("сценарий 1", svg)
+
+    def test_hourly_compare_caps_overload(self):
+        # Перегруженный сценарий не сплющивает остальные: шкала -- до трёх
+        # нормативов, обрезанный столбик подписан своим значением
+        import charts
+        svg = base64.b64decode(charts.compare_hourly_chart(
+            ["Норма", "Перегрузка"], [540, 600],
+            [[4, 8], [5000, 103597.5]], 10)).decode("utf-8")
+        self.assertIn("72 сут", svg)
+        self.assertIn("3,5 сут", svg)
 
     def test_compare_tells_same_names_apart(self):
         first = self.create(name="Пункт")
