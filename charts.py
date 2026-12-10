@@ -12,7 +12,7 @@ import base64
 import io
 import textwrap
 
-from functools import cache
+from functools import cache, lru_cache
 
 from matplotlib.colors import same_color
 from matplotlib.figure import Figure
@@ -295,33 +295,43 @@ def compare_hourly_chart(names: list, starts: list, p95: list,
     закрывали друг друга). Столбик -- выполнен ли норматив в этот час;
     limit -- норматив, если он у всех один (иначе столбики нейтральные).
     starts -- начало интервалов (минуты от полуночи)."""
+    return _compare_hourly(tuple(names), tuple(starts),
+                           tuple(map(tuple, p95)), limit)
+
+
+# Расчёты не меняются, а график на 12 сценариев рисуется ~0,3 с и
+# занимает десятки МБ: повторный показ того же сравнения -- из кэша
+@lru_cache(maxsize=8)
+def _compare_hourly(names: tuple, starts: tuple, p95: tuple,
+                    limit: float | None) -> str:
     count = len(names)
     cols = 2 if count in (2, 4) else min(count, 3)
     rows = -(-count // cols)
     fig = Figure(figsize=(10, 0.9 + 2.1 * rows), layout="constrained")
-    axes = fig.subplots(rows, cols, sharex=True, sharey=True,
-                        squeeze=False).flat
-    x = range(len(starts))
+    axes = list(fig.subplots(rows, cols, sharex=True, sharey=True,
+                             squeeze=False).flat)
+    x = list(range(len(starts)))
     # В маленьком графике -- не больше шести подписей по оси
     step = max(1, -(-len(starts) // 6))
-    labels = [f"{m // 60}:{m % 60:02d}" if i % step == 0 else ""
-              for i, m in enumerate(starts)]
-    for i, ax in enumerate(axes):
-        if i >= count:
-            ax.set_visible(False)
-            continue
-        values = p95[i]
+    labels = [text if i % step == 0 else ""
+              for i, text in enumerate(tick_labels(list(starts)))]
+    for i, (ax, name, values) in enumerate(zip(axes, names, p95)):
         colors = ([state_color(v, limit) for v in values]
                   if limit is not None else NEUTRAL_COLOR)
-        ax.bar(list(x), values, 0.7, color=colors)
+        ax.bar(x, values, 0.7, color=colors)
         if limit is not None:
             ax.axhline(limit, color=LIMIT_COLOR, linestyle="--", linewidth=1)
         # «$» в названии -- обычный символ, а не начало формулы
-        ax.set_title(series_label(names[i], i + 1, 34), fontsize=9,
+        ax.set_title(series_label(name, i + 1, 34), fontsize=9,
                      loc="left", parse_math=False)
-        ax.set_xticks(list(x), labels, fontsize=8)
-        ax.tick_params(axis="y", labelsize=8)
+        ax.set_xticks(x, labels)
+        # sharex подписывает часы только в нижнем ряду; если под графиком
+        # пустая клетка (5 сценариев в три столбца), подписи нужны ему
+        if i + cols >= count:
+            ax.tick_params(labelbottom=True)
         ax.grid(axis="y", alpha=0.3)
+    for ax in axes[count:]:
+        ax.set_visible(False)
     axes[0].set_ylim(bottom=0)
     axes[0].yaxis.set_major_formatter(
         FuncFormatter(lambda v, _: format_number(v, 0)))

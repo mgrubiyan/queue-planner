@@ -104,13 +104,13 @@
       <p class="summary__text">
         {% if close and ok %}
           Запас до норматива меньше погрешности моделирования
-          (±&nbsp;{{ run.worst_hour_ci|num }} мин){% if plan and not plan.shortage %}; подбор проверял это
+          (±&nbsp;{{ minutes(run.worst_hour_ci, scale=worst) }}){% if plan and not plan.shortage %}; подбор проверял это
           расписание и на второй, независимой выборке клиентов — норматив
           выполнен и там.{% else %}: на другой выборке
           клиентов норматив может оказаться нарушен.{% endif %}
         {% elif close %}
           Превышение меньше погрешности моделирования
-          (±&nbsp;{{ run.worst_hour_ci|num }} мин) — результат на границе
+          (±&nbsp;{{ minutes(run.worst_hour_ci, scale=worst) }}) — результат на границе
           норматива.
         {% endif %}
         {% if not (ok or plan) %}Нажмите «Подобрать расписание».{% endif %}
@@ -142,7 +142,7 @@
       <div>
         <dt>среднее ожидание</dt>
         <dd class="figures__value"><span class="nowrap">{{ minutes(run.mean_wait) }}</span> {{ wait_margin(run.mean_wait, ci.mean_wait) }}</dd>
-        <dd>{{ sparkline(means, "Среднее ожидание по " ~ units_dat, " мин") }}</dd>
+        <dd>{{ sparkline(means, "Среднее ожидание по " ~ units_dat, fmt=minutes) }}</dd>
       </div>
       <div>
         <dt>клиентов стояли в очереди</dt>
@@ -628,9 +628,9 @@
     <button class="btn" type="button" data-role="cancel">Отменить</button>
   </div>
 </dialog>
+<script src="{{ url_for('static', filename='erlang.js') }}" defer></script>
 <script src="{{ url_for('static', filename='planner.js') }}" defer></script>
 <script src="{{ url_for('static', filename='live.js') }}" defer></script>
-<script src="{{ url_for('static', filename='erlang.js') }}" defer></script>
 <script src="{{ url_for('static', filename='sandbox.js') }}" defer></script>
 <script src="{{ url_for('static', filename='fold.js') }}" defer></script>
 {% endblock %}
