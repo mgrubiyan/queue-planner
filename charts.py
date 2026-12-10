@@ -49,6 +49,9 @@ LEGEND_EDGE = "#cccccc"
 SIDE_WIDTH = 5.2
 SIDE_HEIGHT = 3.4
 
+# Потолок шкалы сравнения по часам -- во столько нормативов
+CAP = 3
+
 # Тёмная тема. График -- картинка <img>, стили страницы на неё не
 # действуют, поэтому SVG переключает цвета сам: в него встраивается
 # <style> с @media (prefers-color-scheme: dark), который подменяет
@@ -301,10 +304,6 @@ def compare_hourly_chart(names: list, starts: list, p95: list,
                            tuple(map(tuple, p95)), limit)
 
 
-# Потолок шкалы сравнения по часам -- во столько нормативов
-CAP = 3
-
-
 # Расчёты не меняются, а график на 12 сценариев рисуется ~0,3 с и
 # занимает десятки МБ: повторный показ того же сравнения -- из кэша
 @lru_cache(maxsize=8)
@@ -325,7 +324,7 @@ def _compare_hourly(names: tuple, starts: tuple, p95: tuple,
     # один перегруженный сценарий (десятки суток) сплющивает остальные.
     # Столбик выше потолка обрезан, над ним -- его значение.
     top = None
-    if limit is not None and max(map(max, p95)) > CAP * limit:
+    if limit and max(map(max, p95)) > CAP * limit:
         top = CAP * limit
     for i, (ax, name, values) in enumerate(zip(axes, names, p95)):
         colors = ([state_color(v, limit) for v in values]
