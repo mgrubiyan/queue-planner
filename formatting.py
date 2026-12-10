@@ -14,6 +14,18 @@ def format_hours(value) -> str:
     return text.removesuffix("0").removesuffix(",0")
 
 
+def format_wait_text(minutes: float) -> str:
+    """Ожидание с единицей для подписи на графике: «27 мин», «17,8 ч»,
+    «72 сут». Пороги -- как у макроса minutes в _macros.html (тест
+    test_long_waits_in_hours_and_days сверяет их)."""
+    if minutes >= 2880:
+        digits = 0 if minutes >= 14400 else 1
+        return f"{format_number(minutes / 1440, digits)} сут"
+    if minutes >= 1000:
+        return f"{format_number(minutes / 60)} ч"
+    return f"{format_number(minutes, 0)} мин"
+
+
 def format_wait(value, limit) -> str:
     """Время ожидания рядом с нормативом: обычно один знак после запятой,
     но если округление скрыло бы превышение (10,04 при нормативе 10 --

@@ -23,7 +23,7 @@ from matplotlib.ft2font import FT2Font
 from matplotlib.text import Text
 from matplotlib.ticker import FuncFormatter, MaxNLocator, MultipleLocator
 
-from formatting import format_number
+from formatting import format_number, format_wait_text
 from services import QUEUE_TAIL
 
 # Цвета -- те же, что в static/style.css. Синий (--ok-fill) и оранжевый
@@ -37,6 +37,7 @@ NEUTRAL_COLOR = "#8f8676"
 TEXT_COLOR = "#29241e"
 MUTED_COLOR = "#6a6256"
 BORDER_COLOR = "#cdc5b5"
+SURFACE_COLOR = "#fffdf9"  # фон панели графика (--surface)
 # Цвета, которые matplotlib берёт сам: подписи легенды и общий заголовок
 # (чёрный), фон и рамка легенды.
 DEFAULT_TEXT = "#000000"
@@ -63,6 +64,7 @@ DARK_COLORS = {
     OK_COLOR: "#4a8ae0",
     MEAN_COLOR: "#5b5448",
     NEUTRAL_COLOR: "#7d7466",
+    SURFACE_COLOR: "#1b1814",
 }
 DARK_RULES = "".join(
     f'[style*="{prop}: {light}"] {{ {prop}: {dark} !important; }}'
@@ -299,6 +301,10 @@ def compare_hourly_chart(names: list, starts: list, p95: list,
                            tuple(map(tuple, p95)), limit)
 
 
+# Потолок шкалы сравнения по часам -- во столько нормативов
+CAP = 3
+
+
 # Расчёты не меняются, а график на 12 сценариев рисуется ~0,3 с и
 # занимает десятки МБ: повторный показ того же сравнения -- из кэша
 @lru_cache(maxsize=8)
@@ -315,10 +321,25 @@ def _compare_hourly(names: tuple, starts: tuple, p95: tuple,
     step = max(1, -(-len(starts) // 6))
     labels = [text if i % step == 0 else ""
               for i, text in enumerate(tick_labels(list(starts)))]
+    # Шкала -- не выше трёх нормативов, как столбики «По часам»: иначе
+    # один перегруженный сценарий (десятки суток) сплющивает остальные.
+    # Столбик выше потолка обрезан, над ним -- его значение.
+    top = None
+    if limit is not None and max(map(max, p95)) > CAP * limit:
+        top = CAP * limit
     for i, (ax, name, values) in enumerate(zip(axes, names, p95)):
         colors = ([state_color(v, limit) for v in values]
                   if limit is not None else NEUTRAL_COLOR)
-        ax.bar(x, values, 0.7, color=colors)
+        ax.bar(x, [min(v, top) for v in values] if top else values, 0.7,
+               color=colors)
+        for k, v in enumerate(values if top else []):
+            if v > top:
+                # Разрыв у верха: столбик обрезан, а не равен потолку
+                ax.plot([k - 0.4, k + 0.4], [top * 0.9] * 2,
+                        color=SURFACE_COLOR, linewidth=2.5)
+                ax.text(k, top, format_wait_text(v), ha="center",
+                        va="bottom", fontsize=7,
+                        rotation=90 if len(x) > 10 else 0)
         if limit is not None:
             ax.axhline(limit, color=LIMIT_COLOR, linestyle="--", linewidth=1)
         # «$» в названии -- обычный символ, а не начало формулы
@@ -332,7 +353,7 @@ def _compare_hourly(names: tuple, starts: tuple, p95: tuple,
         ax.grid(axis="y", alpha=0.3)
     for ax in axes[count:]:
         ax.set_visible(False)
-    axes[0].set_ylim(bottom=0)
+    axes[0].set_ylim(0, top * 1.2 if top else None)
     axes[0].yaxis.set_major_formatter(
         FuncFormatter(lambda v, _: format_number(v, 0)))
     fig.supylabel("95 % ждут не дольше, мин", fontsize=9)
