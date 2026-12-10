@@ -292,6 +292,26 @@ def series_label(name: str, number: int, width: int = 30,
     return " " + label if label.startswith("_") else label
 
 
+def _cap(limit: float | None, highest: float) -> float | None:
+    """Потолок шкалы сравнения (CAP нормативов), если что-то выше него:
+    иначе перегрузка (десятки суток) прячет остальные столбики."""
+    return CAP * limit if limit and highest > CAP * limit else None
+
+
+def _mark_clipped(ax, k: int, top: float, value: float,
+                  vertical: bool, **text) -> None:
+    """Обрезанный потолком столбик k: разрыв у конца (он обрезан, а не
+    равен потолку) и настоящее значение за концом."""
+    gap, across = [top * 0.9] * 2, [k - 0.35, k + 0.35]
+    ax.plot(*((across, gap) if vertical else (gap, across)),
+            color=SURFACE_COLOR, linewidth=2.5)
+    label = format_wait_text(value)
+    if vertical:
+        ax.text(k, top, label, ha="center", va="bottom", **text)
+    else:
+        ax.text(top, k, " " + label, ha="left", va="center", **text)
+
+
 def compare_hourly_chart(names: list, starts: list, p95: list,
                          limit: float | None = None) -> str:
     """95-й процентиль ожидания по часам для нескольких сценариев с
@@ -320,12 +340,8 @@ def _compare_hourly(names: tuple, starts: tuple, p95: tuple,
     step = max(1, -(-len(starts) // 6))
     labels = [text if i % step == 0 else ""
               for i, text in enumerate(tick_labels(list(starts)))]
-    # Шкала -- не выше трёх нормативов, как столбики «По часам»: иначе
-    # один перегруженный сценарий (десятки суток) сплющивает остальные.
-    # Столбик выше потолка обрезан, над ним -- его значение.
-    top = None
-    if limit and max(map(max, p95)) > CAP * limit:
-        top = CAP * limit
+    # Шкала -- не выше трёх нормативов, как столбики «По часам»
+    top = _cap(limit, max(map(max, p95)))
     for i, (ax, name, values) in enumerate(zip(axes, names, p95)):
         colors = ([state_color(v, limit) for v in values]
                   if limit is not None else NEUTRAL_COLOR)
@@ -333,12 +349,8 @@ def _compare_hourly(names: tuple, starts: tuple, p95: tuple,
                color=colors)
         for k, v in enumerate(values if top else []):
             if v > top:
-                # Разрыв у верха: столбик обрезан, а не равен потолку
-                ax.plot([k - 0.4, k + 0.4], [top * 0.9] * 2,
-                        color=SURFACE_COLOR, linewidth=2.5)
-                ax.text(k, top, format_wait_text(v), ha="center",
-                        va="bottom", fontsize=7,
-                        rotation=90 if len(x) > 10 else 0)
+                _mark_clipped(ax, k, top, v, True, fontsize=7,
+                              rotation=90 if len(x) > 10 else 0)
         if limit is not None:
             ax.axhline(limit, color=LIMIT_COLOR, linestyle="--", linewidth=1)
         # «$» в названии -- обычный символ, а не начало формулы
@@ -380,12 +392,27 @@ def compare_chart(names: list, p95: list, costs: list,
     fig = Figure(figsize=(10, 1.4 + 0.5 * len(names)))
     left, right = fig.subplots(1, 2)
     y = range(len(names))
-    xerr = _error_bars(errors, p95) if errors and any(errors) else None
+    # Шкала -- не дальше CAP нормативов, как на графике по часам
+    top = _cap(limit, max(p95))
+    shown = [min(v, top) for v in p95] if top else p95
     # Норматив у сценариев разный -- цвет по нему не определить
     colors = ([state_color(v, limit) for v in p95] if limit is not None
               else NEUTRAL_COLOR)
-    left.barh(list(y), p95, height=0.6, color=colors, xerr=xerr,
-              capsize=3, error_kw={"ecolor": TEXT_COLOR, "elinewidth": 1})
+    left.barh(list(y), shown, height=0.6, color=colors)
+    # «Усы» погрешности -- у необрезанных полос: у обрезанной её не видно
+    marked = [k for k, e in enumerate(errors or [])
+              if e and not (top and p95[k] > top)]
+    if marked:
+        values = [p95[k] for k in marked]
+        left.errorbar(values, marked, fmt="none", ecolor=TEXT_COLOR,
+                      xerr=_error_bars([errors[k] for k in marked], values),
+                      elinewidth=1, capsize=3)
+    for k, v in enumerate(p95 if top else []):
+        if v > top:
+            _mark_clipped(left, k, top, v, False, fontsize=8)
+    if top:
+        reach = [p95[k] + errors[k] for k in marked]
+        left.set_xlim(0, max([top * 1.25, *reach]))
     if limit is not None:
         left.axvline(limit, color=LIMIT_COLOR, linestyle="--")
         # Подпись над графиком, а не легендой: легенда закрывала полосы.
@@ -410,10 +437,15 @@ def compare_chart(names: list, p95: list, costs: list,
     right.set_yticks(list(y), [""] * len(names))
     right.invert_yaxis()
     right.set_xlabel("затраты на персонал, руб./день")
-    # 12000 -> «12 000», как в таблицах на странице.
-    right.xaxis.set_major_formatter(
-        FuncFormatter(lambda x, _: format_number(x, 0)))
+    # 12000 -> «12 000», как в таблицах на странице; от 10 млн -- «40 млн»:
+    # девятизначные подписи (перегрузка) слипались
+    millions = max(costs) >= 1e7
+    right.xaxis.set_major_formatter(FuncFormatter(
+        lambda x, _: f"{format_number(x / 1e6, 0)} млн" if millions
+        else format_number(x, 0)))
     # Не больше пяти делений: «10 000 12 000 14 000» иначе слипаются.
-    right.xaxis.set_major_locator(MaxNLocator(nbins=5))
+    # В миллионах -- без шага 2,5: «2,5 млн» округлилось бы в «2 млн»
+    right.xaxis.set_major_locator(MaxNLocator(
+        nbins=5, steps=[1, 2, 5, 10] if millions else None))
     right.grid(axis="x", alpha=0.3)
     return _to_base64(fig)

@@ -25,6 +25,7 @@
   const limitField = field("wait_limit");
   const closeWrap = form.querySelector("[data-close-field]");
   const closeField = closeWrap.querySelector("input");
+  const midnight = closeWrap.querySelector("[data-role=midnight]");
   const role = (name) => box.querySelector(`[data-role="${name}"]`);
   const rows = role("rows");
   const status = role("status");
@@ -93,9 +94,14 @@
 
   // ---------- Подписи ----------
 
-  // Минуты от полуночи -> «08:30» (как staffing.clock)
-  const clock = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:` +
-    String(m % 60).padStart(2, "0");
+  // Минуты от полуночи -> «08:30» (как staffing.clock). За полночью --
+  // по модулю суток: «01:00», а не «25:00» (такой день сервер не примет,
+  // об этом говорит ошибка у времени закрытия)
+  const clock = (t) => {
+    const m = t % (24 * 60);
+    return `${String(Math.floor(m / 60)).padStart(2, "0")}:` +
+      String(m % 60).padStart(2, "0");
+  };
 
   // Начало дня, минуты от полуночи: час и минуты открытия
   function startMinute() {
@@ -222,6 +228,18 @@
     const top = Math.max(1, ...arrivals);
     const r = room();
     const start = startMinute();
+    // День за полночью -- ошибка сразу у времени работы, а не только
+    // после отправки формы (там она выйдет у таблицы потока)
+    const late = start !== null && start + arrivals.length * slotMin > 24 * 60;
+    midnight.hidden = !late;
+    midnight.textContent = late
+      ? "День заходит за полночь: передвиньте открытие или закрытие" : "";
+    closeWrap.classList.toggle("field--error", late);
+    if (!late) {
+      for (const e of [...errors.children]) {
+        if (e.textContent.includes("полночь")) e.remove();
+      }
+    }
     timeHead.textContent = slotMin === 60 ? "Час" : "Интервал";
     flowHead.textContent = `Клиентов ${per()}`.replace(/ /g, "\u00a0");
     cells.forEach((cell, i) => {
@@ -383,17 +401,9 @@
     }
   });
 
-  function openChanged() {
-    const start = startMinute();
-    if (start !== null && start + arrivals.length * slotMin > 24 * 60) {
-      say("День заходит за полночь: передвиньте открытие или закрытие.");
-    }
-    refresh();
-  }
-
   openField.addEventListener("input", refresh);
-  openField.addEventListener("change", openChanged);
-  minuteField.addEventListener("change", openChanged);
+  openField.addEventListener("change", refresh);
+  minuteField.addEventListener("change", refresh);
 
   // 45 клиентов на 2 интервала -> 23 и 22: сумма та же
   function split(count, parts) {
@@ -439,11 +449,6 @@
           (longer ? " День удлинился до границы нового интервала." : ""));
     }
     build();
-    const start = startMinute();
-    if (start !== null && start + arrivals.length * slotMin > 24 * 60) {
-      say(`${status.textContent} День заходит за полночь: передвиньте ` +
-          "открытие или закрытие.");
-    }
   });
 
   serviceField.addEventListener("input", refresh);

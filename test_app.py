@@ -1065,6 +1065,11 @@ class AppTest(unittest.TestCase):
             [[4, 8], [5000, 103597.5]], 10)).decode("utf-8")
         self.assertIn("72 сут", svg)
         self.assertIn("3,5 сут", svg)
+        # И у полос «худший интервал» на общем графике сравнения
+        svg = base64.b64decode(charts.compare_chart(
+            ["Норма", "Перегрузка"], [8, 103597.5], [100, 200],
+            [1, 500], 10)).decode("utf-8")
+        self.assertIn("72 сут", svg)
 
     def test_compare_tells_same_names_apart(self):
         first = self.create(name="Пункт")
