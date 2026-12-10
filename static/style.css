@@ -299,6 +299,28 @@ h3 { color: var(--ink); }
   .btn--danger:where(:not(:disabled, [aria-disabled="true"])):hover { border-color: var(--bad-text); color: var(--bad-text); }
 }
 
+/* Переключатель из нескольких кнопок в одной подложке: выбранная --
+   белая плашка (aria-disabled «уже показано» или aria-pressed) */
+.seg {
+  display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 4px;
+  border-radius: 12px; background: var(--line-soft);
+}
+.seg form { margin: 0; display: flex; }
+.seg .btn {
+  min-height: 40px; padding: 0 16px; border: 0; border-radius: 9px;
+  background: transparent; color: var(--text-2);
+}
+.seg .btn:is([aria-disabled="true"], [aria-pressed="true"]) {
+  opacity: 1; cursor: default; transform: none; color: var(--ink);
+  background: var(--surface); box-shadow: 0 1px 2px rgb(0 0 0 / 0.1), 0 0 0 1px var(--line);
+}
+.seg .btn--primary { background: var(--ink); color: var(--on-ink); }
+@media (hover: hover) and (pointer: fine) {
+  .seg .btn:where(:not([aria-disabled="true"], [aria-pressed="true"], .btn--primary)):hover {
+    color: var(--ink); background: color-mix(in srgb, var(--surface) 60%, transparent);
+  }
+}
+
 /* Форма отправлена, сервер считает (см. static/busy.js) */
 .is-busy [type=submit] { cursor: progress; opacity: 0.8; }
 .is-busy [type=submit]:active { transform: none; }
@@ -309,7 +331,7 @@ h3 { color: var(--ink); }
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 /* Отклик на нажатие у мелких кнопок и ссылок: только фон, без сжатия */
-.stepper__btn:not([aria-disabled="true"]):active, .toc a:active,
+.stepper__btn:not([aria-disabled="true"]):active,
 .nav a:not(.active, .nav__new):active, .theme button:active {
   background: var(--line-soft); transition-duration: 0ms;
 }
@@ -355,38 +377,50 @@ h3 { color: var(--ink); }
   display: grid; place-items: center;
   background: var(--bad-fill); color: var(--on-ink); font-size: 13px; font-weight: 800;
 }
-/* Итог сценария как начало отчёта: статус, вывод одной фразой
-   крупно с засечками, шкала, строка показателей между линиями.
-   --state -- цвет исхода для статуса и шкалы. */
-.summary { display: flex; flex-direction: column; gap: 16px; margin: 4px 0 8px; }
-.summary--ok { --state: var(--ok); }
-.summary--bad { --state: var(--bad); }
+/* Плашки с главными параметрами под названием сценария */
+.chips {
+  display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 0; padding: 0; list-style: none;
+  font-family: var(--mono); font-size: 13px; color: var(--text-2);
+}
+.chips li { padding: 3px 10px; border-radius: 7px; background: var(--line-soft); }
+
+/* Итог и пара в один ряд; на узком экране -- друг под другом.
+   --state -- цвет исхода для статуса, числа и шкалы. */
+.overview { display: flex; flex-wrap: wrap; gap: 20px; align-items: stretch; margin: 0 0 20px; }
+.overview > * { min-width: 0; }
+.summary {
+  flex: 5 1 380px; display: flex; flex-direction: column; gap: 14px;
+  padding: 24px 28px; background: var(--surface);
+  border: 1px solid var(--line); border-radius: var(--radius);
+}
+.summary--ok { --state: var(--ok); --state-text: var(--ok); }
+.summary--bad { --state: var(--bad-fill); --state-text: var(--bad-text); }
 .summary__status {
   display: flex; align-items: center; gap: 8px; margin: 0;
-  font-size: 14px; font-weight: 700; color: var(--state);
+  font-size: 14px; font-weight: 600; color: var(--state-text);
 }
-.summary__status svg { flex: none; }
-.summary__text { margin: 0; color: var(--text-2); font-size: 14px; max-width: 62ch; }
+.summary__status svg { flex: none; color: var(--state); }
+.summary__big {
+  margin: 0; font-family: var(--mono); font-size: 60px; font-weight: 500;
+  line-height: 1; letter-spacing: -0.04em; color: var(--state-text);
+  font-variant-numeric: tabular-nums;
+}
 .summary__headline {
-  margin: 0; max-width: 36ch; font-size: 28px; font-weight: 600;
-  line-height: 1.25; letter-spacing: -0.015em; color: var(--ink); text-wrap: balance;
+  margin: 0; max-width: 52ch; font-size: 16px; line-height: 1.45; color: var(--text-2);
 }
-.summary .gauge { max-width: 640px; }
+.summary__text, .summary__note { margin: 0; color: var(--text-2); font-size: 14px; max-width: 62ch; }
+.summary__note { padding-top: 12px; border-top: 1px solid var(--line-soft); }
+
+/* Показатели дня -- отдельные плитки. Рядом с итогом (нет пары) --
+   два на два, под ним -- в строку */
 .figures {
-  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
-  margin: 8px 0 0; border-top: 1px solid var(--ink); border-bottom: 1px solid var(--line);
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 16px; margin: 0 0 20px;
 }
+.overview > .figures { flex: 7 1 440px; margin: 0; align-content: stretch; }
 .figures > div {
-  display: flex; flex-direction: column; gap: 2px;
-  padding: 16px 20px 14px; border-left: 1px solid var(--line);
-}
-.figures > div:first-child { border-left: 0; padding-left: 0; }
-/* Четыре колонки по ~200 px рядом с боковым меню не помещаются --
-   по две в ряд, левая без линии */
-@media (max-width: 1180px) {
-  .figures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .figures > div:nth-child(odd) { border-left: 0; padding-left: 0; }
-  .figures > div:nth-child(n + 3) { border-top: 1px solid var(--line-soft); }
+  display: flex; flex-direction: column; gap: 2px; padding: 16px 20px 14px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 14px;
 }
 .figures dt { color: var(--muted); font-size: 13px; }
 .figures dd { margin: 0; }
@@ -394,7 +428,7 @@ h3 { color: var(--ink); }
   font-family: var(--mono); font-size: 28px; font-weight: 500; line-height: 1.2; letter-spacing: -0.03em;
   color: var(--ink); font-variant-numeric: tabular-nums;
 }
-.figures__value .ci { font-family: var(--sans); font-size: 14px; font-weight: 500; }
+.figures__value .ci { font-family: var(--mono); font-size: 13px; font-weight: 400; letter-spacing: 0; }
 .figures .hint { margin-top: 4px; }
 /* Маленький график без осей под показателем: как он шёл по часам */
 .spark { display: block; width: 100%; height: 30px; margin-top: 6px; color: var(--text-2); }
@@ -403,6 +437,35 @@ h3 { color: var(--ink); }
   fill: none; stroke: currentColor; stroke-width: 1.5;
   stroke-linejoin: round; vector-effect: non-scaling-stroke;
 }
+
+/* «Сейчас -- подобранное» (или «исходный -- подобранное») рядом с итогом */
+.versus {
+  flex: 7 1 440px; display: flex; flex-direction: column; gap: 16px;
+  padding: 24px 28px; background: var(--surface);
+  border: 1px solid var(--line); border-radius: var(--radius);
+}
+.versus__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; }
+.versus__head h2 { margin: 0; font-size: 18px; }
+.versus__head .muted { font-size: 13px; }
+.versus__table {
+  width: 100%; border-collapse: separate; border-spacing: 0;
+  border: 1px solid var(--line); border-radius: 12px; overflow: hidden;
+}
+.versus__table thead > tr > * {
+  padding: 9px 16px; background: var(--surface-2); text-align: left;
+  font-size: 13px; font-weight: 500; color: var(--muted);
+}
+.versus__table tbody > tr > * { padding: 12px 16px; border-top: 1px solid var(--line); }
+.versus__table tbody th { text-align: left; font-weight: 400; color: var(--text-2); font-size: 14px; }
+.versus__table td.num {
+  text-align: left !important; font-size: 19px; font-weight: 500; color: var(--ink);
+  letter-spacing: -0.02em; white-space: nowrap;
+}
+.versus__table td.good { color: var(--ok); }
+.versus__table td.bad { color: var(--bad-text); }
+.versus__table .delta { display: inline; margin: 0 0 0 4px; font-size: 13px; letter-spacing: 0; }
+.versus .actions { margin-top: auto; }
+
 /* Разделы страницы сценария пронумерованы, как в отчёте */
 .content--wide { counter-reset: sec; }
 .content--wide h2.sec::before {
@@ -415,7 +478,7 @@ h3 { color: var(--ink); }
 
 /* Шкала: заливка -- худший час, черта -- норматив */
 .gauge__track {
-  position: relative; height: 14px; border-radius: 999px; background: var(--track);
+  position: relative; height: 10px; margin-top: 6px; border-radius: 999px; background: var(--track);
 }
 .summary--bad .gauge__track { background: var(--track-bad); }
 .gauge__fill {
@@ -441,7 +504,6 @@ h3 { color: var(--ink); }
 /* Верхняя подпись не должна касаться риски норматива (она выше дорожки) */
 .gauge__scale:first-child { margin: 0 0 10px; }
 .gauge__scale .gauge__limit-label { color: var(--ink); font-weight: 600; }
-.gauge__scale .gauge__value-label { font-weight: 600; color: var(--state); }
 
 /* ---------- Главная ---------- */
 .hero { display: flex; flex-direction: column; gap: 14px; max-width: 760px; margin: 8px 0 28px; }
@@ -585,7 +647,6 @@ td.num { font-family: var(--mono); }
 }
 .card__value .ci { font-size: 0.56em; font-weight: 500; margin-left: 2px; }
 /* «Что изменил подбор»: три итога -- ожидание, затраты, часы */
-.cards--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 16px; }
 
 /* ---------- День по часам ----------
    Таблица «вывернута»: часы -- столбцы, показатели -- строки. Так день
@@ -687,9 +748,7 @@ td.num { font-family: var(--mono); }
 /* «Живой день» (static/live.js) */
 .live[hidden] { display: none; }
 .live__halls { display: grid; gap: 12px; }
-@media (min-width: 900px) {
-  .live__halls--two { grid-template-columns: 1fr 1fr; }
-}
+.live__halls--two { grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); }
 .live__hall {
   display: flex; flex-direction: column;
   background: var(--chart-bg); border: 1px solid var(--line);
@@ -741,14 +800,14 @@ td.num { font-family: var(--mono); }
 /* «По часам»: таблица-график. Столбики и клетки рисует шаблон,
    static/sandbox.js делает клетки ползунками (.is-live) и показывает
    чужое расписание (.is-trial: погрешности и среднего у него нет). */
-.daychart__panel { display: flex; flex-direction: column; gap: 14px; }
+.daychart__panel { display: flex; flex-direction: column; gap: 16px; padding: 24px 28px 20px; }
 .daychart__head {
   display: flex; flex-wrap: wrap; align-items: flex-start;
   justify-content: space-between; gap: 12px 28px;
 }
 /* Строка заголовка -- с отступами обычного h2 разделов */
 .daychart__title {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 44px 0 12px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 36px 0 12px;
 }
 .daychart__title h2 { margin: 0; }
 .daychart__mode {
@@ -758,14 +817,18 @@ td.num { font-family: var(--mono); }
 }
 .daychart__mode.is-trial { background: var(--ink); color: var(--on-ink); }
 .daychart__lead { flex: 1 1 420px; min-width: 0; margin: 0; max-width: 680px; font-size: 14px; color: var(--text-2); }
-.daychart__stats { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 0; }
+/* Итоги расписания -- полосой между линиями, над таблицей */
+.daychart__stats {
+  display: flex; flex-wrap: wrap; gap: 8px 40px; margin: 0; padding: 12px 0;
+  border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
+}
 .daychart__stats dt { font-size: 13px; color: var(--muted); }
 .daychart__stats dd {
   transition: color 200ms ease;
   margin: 2px 0 0; font-family: var(--mono); font-size: 24px; font-weight: 500; letter-spacing: -0.03em; color: var(--ink);
   white-space: nowrap; font-variant-numeric: tabular-nums;
 }
-.daychart__stats small { font-size: 13px; font-weight: 500; color: var(--muted); }
+.daychart__stats small { font-size: 13px; font-weight: 400; letter-spacing: 0; color: var(--muted); }
 .daychart__stats dd.is-bad { color: var(--bad-text); }
 .daychart__stats dd.is-estimate { color: var(--muted); }
 .daychart .day-wrap { user-select: none; -webkit-user-select: none; }
@@ -776,9 +839,16 @@ td.num { font-family: var(--mono); }
   content: ""; position: absolute; left: -4px; right: -4px; bottom: var(--limit-at);
   border-top: 1.5px dashed var(--bad-fill); pointer-events: none;
 }
-.daychart__sim, .daychart__erl, .daychart__ci { position: absolute; bottom: 0; display: block; }
+.daychart__sim, .daychart__erl, .daychart__ci, .daychart__was { position: absolute; bottom: 0; display: block; }
+/* Как сейчас: контур текущего столбика, когда в таблице другое
+   расписание (высота -- из шаблона, она не меняется) */
+.daychart__was {
+  display: none; left: 18%; right: 18%;
+  border: 1.5px solid var(--line-strong); border-bottom: 0; border-radius: 5px 5px 0 0;
+}
+.daychart.is-trial .daychart__was { display: block; }
 .daychart__sim {
-  left: 24%; right: 24%; border-radius: 4px 4px 0 0; background: var(--ok-fill);
+  left: 26%; right: 26%; border-radius: 5px 5px 0 0; background: var(--ok-fill);
   transform-origin: bottom;
   /* Столбики один раз вырастают, когда график показался на экране,
      по очереди (is-waiting снимает скрипт в шаблоне) */
@@ -846,12 +916,9 @@ td.num { font-family: var(--mono); }
 @media (pointer: coarse) {
   .daychart .slot { height: max(var(--cell), 20px); }
   .hours__preset, .live__speed select { font-size: 16px; }
-  .toc a { min-height: 44px; }
 }
 
 /* ---------- Раскладка страницы сценария ---------- */
-/* Ссылки на разделы под заголовком */
-.toc { display: flex; flex-wrap: wrap; gap: 6px; margin: -6px 0 20px; }
 /* Сворачиваемые разделы (fold.js): заголовок -- кнопка со стрелкой */
 .fold__btn {
   display: inline-flex; align-items: center; gap: 8px; padding: 0; margin: 0;
@@ -867,14 +934,6 @@ td.num { font-family: var(--mono); }
 /* Свёрнутый раздел: видна только строка с заголовком (раскрытый
    проявляется -- fold.js) */
 .is-folded > :not(:has(.fold__btn)) { display: none; }
-.toc a {
-  display: inline-flex; align-items: center; min-height: 36px; padding: 0 14px;
-  border-radius: 999px; border: 1px solid var(--line); background: var(--surface);
-  color: var(--text); font-size: 14px; text-decoration: none;
-}
-@media (hover: hover) and (pointer: fine) {
-  .toc a:hover { border-color: var(--line-strong); color: var(--ink); }
-}
 section[id], h2[id] { scroll-margin-top: 16px; }
 /* Два столбца: главное шире, рядом -- то, что его объясняет; на узком
    экране -- друг под другом */
@@ -1290,13 +1349,15 @@ section[id], h2[id] { scroll-margin-top: 16px; }
   .hero h1 { font-size: 32px; }
   .hero p { font-size: 16px; }
   .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .cards--3 { grid-template-columns: minmax(0, 1fr); }
   .card { padding: 12px 14px; }
   .card__value { font-size: 20px; }
-  .summary__headline { font-size: 24px; }
-  .figures > div { padding: 12px 12px 10px; }
-  .figures > div:nth-child(odd) { padding-left: 0; }
-  .figures__value { font-size: 24px; }
+  .summary, .versus, .daychart__panel { padding: 18px 16px; }
+  .summary__big { font-size: 48px; }
+  .figures { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .figures > div { padding: 12px 14px 10px; }
+  .figures__value { font-size: 22px; }
+  .versus__table td.num { font-size: 16px; }
+  .versus__table thead > tr > *, .versus__table tbody > tr > * { padding-left: 10px; padding-right: 10px; }
   .form fieldset { grid-template-columns: 1fr; padding: 18px 16px; }
   .params { grid-template-columns: 1fr; padding: 4px 16px; }
   .params dt { padding-bottom: 0; border-bottom: 0; }
