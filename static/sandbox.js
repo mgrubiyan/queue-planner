@@ -200,7 +200,8 @@
       } else {
         const estimate = Math.max(...windows.map((_, k) => estimateAt(k)));
         worstText = Number.isFinite(estimate)
-          ? `≈&nbsp;${one.format(estimate)}&nbsp;мин` : "очередь растёт";
+          ? `≈&nbsp;${longWait(estimate) ?? `${one.format(estimate)}&nbsp;мин`}`
+          : "очередь растёт";
       }
       worstBox.innerHTML = worstText;
       worstBox.classList.toggle("is-bad", bad);

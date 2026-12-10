@@ -303,7 +303,7 @@ def compare_hourly_chart(names: list, starts: list, p95: list,
                         squeeze=False).flat
     x = range(len(starts))
     # В маленьком графике -- не больше шести подписей по оси
-    step = -(-len(starts) // 6)
+    step = max(1, -(-len(starts) // 6))
     labels = [f"{m // 60}:{m % 60:02d}" if i % step == 0 else ""
               for i, m in enumerate(starts)]
     for i, ax in enumerate(axes):
