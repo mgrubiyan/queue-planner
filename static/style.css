@@ -281,9 +281,10 @@ h3 { color: var(--ink); }
 .btn[data-role="reset"][aria-disabled="true"] { opacity: 0.5; cursor: default; transform: none; }
 /* hover только для мыши: на телефоне он «залипает» после касания */
 @media (hover: hover) and (pointer: fine) {
-  .btn:hover { border-color: var(--ink); color: var(--ink); }
-  .btn--primary:hover { background: var(--ink-2); border-color: var(--ink-2); color: var(--on-ink); }
-  .btn--danger:hover { border-color: var(--bad-text); color: var(--bad-text); }
+  /* У недоступной кнопки hover нет: она не должна казаться нажимаемой */
+  .btn:where(:not(:disabled, [aria-disabled="true"])):hover { border-color: var(--ink); color: var(--ink); }
+  .btn--primary:where(:not(:disabled, [aria-disabled="true"])):hover { background: var(--ink-2); border-color: var(--ink-2); color: var(--on-ink); }
+  .btn--danger:where(:not(:disabled, [aria-disabled="true"])):hover { border-color: var(--bad-text); color: var(--bad-text); }
 }
 
 /* Форма отправлена, сервер считает (см. static/busy.js) */
@@ -936,7 +937,7 @@ section[id], h2[id] { scroll-margin-top: 16px; }
 .field textarea { resize: vertical; }
 /* Одна высота у полей и списков: иначе в одном ряду 44, 47 и 49 px
    (у списка, числа и времени со значком часов) */
-.field > input, .field > select { height: 48px; }
+.field > input, .field > select { min-height: 48px; }
 .field input:focus, .field textarea:focus, .field select:focus {
   outline: none; border-color: var(--ok); box-shadow: var(--focus-ring);
 }
