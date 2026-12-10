@@ -865,14 +865,14 @@ section[id], h2[id] { scroll-margin-top: 16px; }
 .split__side { flex: 2 1 320px; min-width: 0; }
 .split > .cards { margin: 0; align-self: start; }
 .cards--2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-/* «Почему так»: «Живой день» и графики дня. Два зала (подбор или
-   «Показать в живом дне») -- анимация во всю ширину, графики под ней. */
+/* «Почему так»: «Живой день» во всю ширину, графики дня -- парой под
+   ним. Рядом с одним залом столбик из двух графиков был выше анимации,
+   и под ней оставалась пустота; двум залам и так нужна вся ширина. */
 .why .live h3 { margin: 0 0 6px; font-size: 17px; }
 .why .live .lead { font-size: 14px; }
 .why__charts { display: flex; flex-wrap: wrap; gap: 16px; align-content: flex-start; }
 .why__charts .chart-wrap { flex: 1 1 320px; margin: 0; }
-.why .split:has(.live__halls--two) > .live,
-.why .split:has(.live__halls--two) > .why__charts { flex-basis: 100%; }
+.why .split > .live, .why .split > .why__charts { flex-basis: 100%; }
 /* Параметры -- две пары колонок на широком экране, под ними метод */
 .about { margin-top: 40px; }
 .about h2 { margin-top: 0; }
