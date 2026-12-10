@@ -1,99 +1,104 @@
 /* Планировщик окон обслуживания: собственные стили без фреймворков.
 
-   Вид «отчёта»: тёплая бумага, плоские панели с тонкими линиями,
-   заголовки и крупные числа с засечками (PT Serif), остальное --
-   Golos Text. Цвет несёт смысл только в одном месте -- норматив:
-   синий -- выполнен, оранжевый -- нарушен (пара различима и при
-   нарушениях цветового зрения, а оттенки отличаются ещё и светлотой;
-   рядом всегда есть значок или форма). */
+   Вид «диспетчерской»: холодный светло-серый фон, белые карточки,
+   графитовый текст. Текст и заголовки -- Onest, все числа --
+   моноширинный JetBrains Mono с цифрами одной ширины, чтобы столбцы
+   значений стояли ровно. Цвет несёт смысл только в одном месте --
+   норматив: синий -- выполнен, оранжевый -- нарушен (пара различима
+   и при нарушениях цветового зрения, а оттенки отличаются ещё
+   и светлотой; рядом всегда есть значок или форма). */
 
-/* Golos Text (SIL Open Font License, static/fonts/OFL-GolosText.txt) --
-   шрифт с кириллицей «от рождения». Один файл с переменной насыщенностью
-   400-900, урезан до латиницы, кириллицы и нужных знаков (₽ ≤ ± « »). */
+/* Onest и JetBrains Mono (SIL Open Font License, тексты лицензий --
+   static/fonts/OFL-*.txt): переменная насыщенность, кириллица и латиница
+   отдельными файлами -- браузер грузит только нужные. Знак ₽ лежит
+   в расширенной латинице Onest. */
 @font-face {
-  font-family: "Golos Text";
-  src: url("fonts/golos-text-var.woff2") format("woff2");
-  font-weight: 400 900;
-  font-style: normal;
-  font-display: swap;
-}
-/* PT Serif Bold (SIL Open Font License, static/fonts/OFL-PTSerif.txt):
-   заголовки и крупные числа. Два файла -- кириллица и латиница, браузер
-   грузит только нужные (цифры -- в латинском); знака ₽ в шрифте нет,
-   его берёт Golos Text. */
-@font-face {
-  font-family: "PT Serif";
-  src: url("fonts/pt-serif-700-cyrillic.woff2") format("woff2");
-  font-weight: 700;
-  font-style: normal;
-  font-display: swap;
+  font-family: "Onest";
+  src: url("fonts/onest-cyrillic.woff2") format("woff2");
+  font-weight: 400 700; font-style: normal; font-display: swap;
   unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
 }
 @font-face {
-  font-family: "PT Serif";
-  src: url("fonts/pt-serif-700-latin.woff2") format("woff2");
-  font-weight: 700;
-  font-style: normal;
-  font-display: swap;
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+  font-family: "Onest";
+  src: url("fonts/onest-latin.woff2") format("woff2");
+  font-weight: 400 700; font-style: normal; font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Onest";
+  src: url("fonts/onest-latin-ext.woff2") format("woff2");
+  font-weight: 400 700; font-style: normal; font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1E9F, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("fonts/jetbrains-mono-cyrillic.woff2") format("woff2");
+  font-weight: 400 500; font-style: normal; font-display: swap;
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("fonts/jetbrains-mono-latin.woff2") format("woff2");
+  font-weight: 400 500; font-style: normal; font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
 /* Цвета обеих тем: light-dark(светлая, тёмная). Какую брать, решает
    color-scheme: по умолчанию -- как в системе, а переключатель темы
-   в меню (theme.js) ставит data-theme="light" или "dark". Синий
+   в шапке (theme.js) ставит data-theme="light" или "dark". Синий
    и оранжевый в тёмной теме остаются «выполнен» и «нарушен», но
    светлее: на тёмном фоне тёмно-синий и тёмно-оранжевый текст не
    читается. */
 :root {
   color-scheme: light dark;
-  --bg: light-dark(#f6f3ec, #13110d);
-  --surface: light-dark(#fffdf9, #1b1814);
-  --surface-2: light-dark(#f9f6f0, #221f1a);
-  --ink: light-dark(#1d1a15, #f4efe6);
-  --ink-2: light-dark(#3a342b, #dcd5c8);
-  --text: light-dark(#29241e, #e7e1d6);
-  --text-2: light-dark(#4b443a, #c3bbad);
-  --muted: light-dark(#6a6256, #a1988a);
-  --line: light-dark(#e3ddd1, #353029);
-  --line-soft: light-dark(#efeae0, #29251f);
-  --line-strong: light-dark(#cdc5b5, #4a443a);
+  --bg: light-dark(#f2f3f5, #0e1115);
+  --surface: light-dark(#ffffff, #161a20);
+  --surface-2: light-dark(#f7f8fa, #1b2027);
+  --ink: light-dark(#12151a, #e8ebf0);
+  --ink-2: light-dark(#2c323b, #c9ced6);
+  --text: light-dark(#1c2128, #dfe3e9);
+  --text-2: light-dark(#434b56, #b6bdc7);
+  --muted: light-dark(#5a6270, #9aa3af);
+  --line: light-dark(#e3e6ea, #262c35);
+  --line-soft: light-dark(#eef0f3, #1f252d);
+  --line-strong: light-dark(#c6ccd4, #3b434e);
 
   /* Норматив выполнен */
-  --ok: light-dark(#1f5fad, #82b2f2);
-  --ok-dark: light-dark(#174a87, #a9caf6);
-  --ok-soft: light-dark(#e6eef9, #172a45);
-  --ok-line: light-dark(#bfd2ee, #2d4a74);
-  --ok-fill: light-dark(#3b7dd8, #4a8ae0);
+  --ok: light-dark(#1f5bd0, #7aa6f4);
+  --ok-dark: light-dark(#1747a6, #a8c5f7);
+  --ok-soft: light-dark(#e6eefc, #172540);
+  --ok-line: light-dark(#bcd0f5, #2b4677);
+  --ok-fill: light-dark(#2160d9, #5b8def);
   /* Норматив нарушен */
-  --bad: light-dark(#8f3605, #ffb48c);
-  --bad-text: light-dark(#a33a06, #ffa274);
-  --bad-soft: light-dark(#fff6ef, #2a1a12);
-  --bad-chip: light-dark(#ffdcc2, #4b2a17);
-  --bad-line: light-dark(#f5c7a6, #6b3b20);
-  --bad-fill: #e8661c;
+  --bad: light-dark(#a8430a, #ffb48c);
+  --bad-text: light-dark(#b44a06, #f4a066);
+  --bad-soft: light-dark(#fdf3ea, #2a1c13);
+  --bad-chip: light-dark(#fde4d0, #45291a);
+  --bad-line: light-dark(#f5c9a8, #6b3b20);
+  --bad-fill: light-dark(#e2620f, #ef8a3e);
   /* Предупреждение (не про норматив) */
   --warn: light-dark(#6b4a00, #f2d27c);
   --warn-soft: light-dark(#fff4d6, #2c2412);
   --warn-line: light-dark(#f0dca6, #5a4a1e);
 
   /* Текст на заливке цвета --ink (основная кнопка, активный пункт) */
-  --on-ink: light-dark(#ffffff, #13110d);
-  --field: light-dark(#fffdf9, #16140f);        /* поля ввода */
-  --field-bad: light-dark(#fffaf6, #2a1a12);    /* поле с ошибкой */
-  --track: light-dark(#ebe4d7, #352f27);        /* дорожка шкалы */
-  --track-bad: light-dark(#f1e3d8, #3b2a21);
-  --bar: light-dark(#d8d0c1, #4b453b);          /* столбики потока */
-  --bar-strong: light-dark(#c7beae, #5b5448);
-  --tile: light-dark(#1d1a15, #2f2a23);         /* плашка с кодом ошибки */
+  --on-ink: light-dark(#ffffff, #0e1115);
+  --field: light-dark(#ffffff, #12161b);        /* поля ввода */
+  --field-bad: light-dark(#fffaf6, #2a1c13);    /* поле с ошибкой */
+  --track: light-dark(#e9ecf0, #262c35);        /* дорожка шкалы */
+  --track-bad: light-dark(#f6e6da, #3b2a21);
+  --bar: light-dark(#cfd5dd, #3b434e);          /* столбики потока */
+  --bar-strong: light-dark(#b9c1cb, #4b5460);
+  --tile: light-dark(#12151a, #222831);         /* плашка с кодом ошибки */
   /* Подложка графиков; сами SVG прозрачные и следуют теме */
   --chart-bg: var(--surface);
-  /* Текст и заголовки с крупными числами */
-  --sans: "Golos Text", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --serif: "PT Serif", "Golos Text", Georgia, serif;
+  /* Текст и заголовки; числа -- моноширинные */
+  --sans: "Onest", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
-  --radius: 14px;
+  --radius: 16px;
   --radius-sm: 10px;
-  /* Панели плоские: границы вместо тени */
+  /* Карточки плоские: границы вместо тени */
   --shadow: none;
   /* Резкое ease-out: движение начинается сразу, отклик ощущается быстрым */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
@@ -105,38 +110,39 @@
    переменной цвета -- ему светлая тема без переключателя */
 @supports not (color: light-dark(#000, #fff)) {
   :root {
-    --bg: #f6f3ec;
-    --surface: #fffdf9;
-    --surface-2: #f9f6f0;
-    --ink: #1d1a15;
-    --ink-2: #3a342b;
-    --text: #29241e;
-    --text-2: #4b443a;
-    --muted: #6a6256;
-    --line: #e3ddd1;
-    --line-soft: #efeae0;
-    --line-strong: #cdc5b5;
-    --ok: #1f5fad;
-    --ok-dark: #174a87;
-    --ok-soft: #e6eef9;
-    --ok-line: #bfd2ee;
-    --ok-fill: #3b7dd8;
-    --bad: #8f3605;
-    --bad-text: #a33a06;
-    --bad-soft: #fff6ef;
-    --bad-chip: #ffdcc2;
-    --bad-line: #f5c7a6;
+    --bg: #f2f3f5;
+    --surface: #ffffff;
+    --surface-2: #f7f8fa;
+    --ink: #12151a;
+    --ink-2: #2c323b;
+    --text: #1c2128;
+    --text-2: #434b56;
+    --muted: #5a6270;
+    --line: #e3e6ea;
+    --line-soft: #eef0f3;
+    --line-strong: #c6ccd4;
+    --ok: #1f5bd0;
+    --ok-dark: #1747a6;
+    --ok-soft: #e6eefc;
+    --ok-line: #bcd0f5;
+    --ok-fill: #2160d9;
+    --bad: #a8430a;
+    --bad-text: #b44a06;
+    --bad-soft: #fdf3ea;
+    --bad-chip: #fde4d0;
+    --bad-line: #f5c9a8;
+    --bad-fill: #e2620f;
     --warn: #6b4a00;
     --warn-soft: #fff4d6;
     --warn-line: #f0dca6;
     --on-ink: #ffffff;
-    --field: #fffdf9;
+    --field: #ffffff;
     --field-bad: #fffaf6;
-    --track: #ebe4d7;
-    --track-bad: #f1e3d8;
-    --bar: #d8d0c1;
-    --bar-strong: #c7beae;
-    --tile: #1d1a15;
+    --track: #e9ecf0;
+    --track-bad: #f6e6da;
+    --bar: #cfd5dd;
+    --bar-strong: #b9c1cb;
+    --tile: #12151a;
   }
   .theme { display: none !important; }
 }
@@ -148,7 +154,7 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font: 15px/1.55 var(--sans);
+  font: 15px/1.5 var(--sans);
   -webkit-text-size-adjust: 100%;
 }
 
@@ -169,17 +175,15 @@ a:focus-visible, summary:focus-visible, .fold__btn:focus-visible,
 }
 
 h1 {
-  font-family: var(--serif);
-  font-size: 34px; line-height: 1.15;
+  font-size: 34px; line-height: 1.15; letter-spacing: -0.02em;
   font-weight: 700; color: var(--ink); margin: 0 0 20px;
   /* Название сценария без пробелов («Отчёт_МФЦ_v3_финал») переносится
      по буквам, а не растягивает страницу вбок */
   overflow-wrap: anywhere;
 }
 h2 {
-  font-family: var(--serif);
-  font-size: 24px; line-height: 1.25;
-  font-weight: 700; color: var(--ink); margin: 44px 0 12px;
+  font-size: 22px; line-height: 1.25; letter-spacing: -0.01em;
+  font-weight: 600; color: var(--ink); margin: 44px 0 12px;
 }
 h3 { color: var(--ink); }
 
@@ -197,60 +201,60 @@ h3 { color: var(--ink); }
 }
 .skip-link:focus { top: 12px; }
 
-/* ---------- Каркас: меню слева, содержимое справа ----------
-   flex-wrap: когда рядом не помещаются 252 + 548 px, меню уходит
-   наверх и становится полосой во всю ширину. */
-.shell { display: flex; flex-wrap: wrap; min-height: 100vh; min-height: 100dvh; }
-.side {
-  flex: 1 1 252px; max-width: 100%;
-  background: var(--surface); border-right: 1px solid var(--line);
+/* ---------- Каркас: шапка сверху, содержимое по центру ----------
+   Ширина содержимого -- до 1280 px: на большом экране страница
+   сценария раскладывается в два столбца, а не тянется лентой. */
+.top { background: var(--surface); border-bottom: 1px solid var(--line); }
+.top__inner {
+  max-width: 1344px; margin: 0 auto; padding: 10px 32px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 28px;
 }
-.side__inner {
-  position: sticky; top: 0; min-height: 100vh; min-height: 100dvh;
-  display: flex; flex-direction: column; gap: 22px; padding: 20px 14px;
-}
-.main {
-  flex: 999 1 548px; min-width: 0;
-  display: flex; flex-direction: column; padding: 32px 48px 0;
-}
-.content { width: 100%; max-width: 1040px; margin: 0 auto; flex: 1; }
+.main { display: flex; flex-direction: column; min-height: calc(100dvh - 66px); padding: 28px 32px 0; }
+.content { width: 100%; max-width: 1280px; margin: 0 auto; flex: 1; }
 
 .brand {
-  display: flex; align-items: center; gap: 10px; padding: 4px 8px;
-  color: var(--ink); text-decoration: none; font-weight: 700; line-height: 1.25;
+  display: flex; align-items: center; gap: 10px;
+  color: var(--ink); text-decoration: none; font-size: 16px; font-weight: 700; line-height: 1.25;
 }
-.brand small { display: block; font-weight: 500; font-size: 12px; color: var(--muted); }
-.brand__mark { flex: none; width: 34px; height: 34px; }
+.brand__mark { flex: none; width: 30px; height: 30px; }
 .brand__tile { fill: var(--tile); stroke: var(--line-strong); }
 @media (hover: hover) and (pointer: fine) {
   .brand:hover { color: var(--ink); }
 }
 
-.nav { display: flex; flex-direction: column; gap: 2px; }
+.nav { display: flex; align-items: center; gap: 4px; flex: 1 1 auto; min-width: 0; }
 .nav a {
-  display: flex; align-items: center; gap: 10px; min-height: 42px;
-  padding: 8px 10px; border-radius: 9px;
+  display: inline-flex; align-items: center; gap: 6px; min-height: 44px;
+  padding: 0 14px; border-radius: var(--radius-sm); white-space: nowrap;
   color: var(--text-2); text-decoration: none; font-weight: 500;
   transition: background-color 150ms ease, color 150ms ease;
 }
 .nav svg { flex: none; }
-.nav a.active { background: var(--ink); color: var(--on-ink); }
+.nav a.active { background: var(--line-soft); color: var(--ink); font-weight: 600; }
+/* «Новый сценарий» -- главная кнопка шапки, справа */
+.nav a.nav__new { margin-left: auto; background: var(--ink); color: var(--on-ink); font-weight: 600; }
 @media (hover: hover) and (pointer: fine) {
-  .nav a:not(.active):hover { background: var(--surface-2); color: var(--ink); }
+  .nav a:not(.active, .nav__new):hover { background: var(--line-soft); color: var(--ink); }
+  .nav a.nav__new:hover { background: var(--ink-2); color: var(--on-ink); }
 }
 
-/* Переключатель темы (theme.js): три кнопки в одной рамке, внизу меню */
+/* Переключатель темы (theme.js): три кнопки-значка в одной рамке;
+   подписи -- для экранной читалки и во всплывающей подсказке */
 .theme {
-  display: flex; gap: 2px; padding: 3px; margin-top: auto;
-  border: 1px solid var(--line); border-radius: 11px; background: var(--bg);
+  display: flex; gap: 2px; padding: 3px;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--bg);
 }
 .theme[hidden] { display: none; }
 .theme button {
-  flex: 1 1 0; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
-  min-height: 34px; padding: 0 6px; border: 0; border-radius: 8px;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 38px; min-height: 36px; padding: 0; border: 0; border-radius: 9px;
   background: transparent; color: var(--muted);
-  font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+  font: inherit; cursor: pointer;
   transition: background-color 150ms ease, color 150ms ease;
+}
+.theme button span {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
 }
 .theme button svg { flex: none; }
 .theme button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
@@ -260,7 +264,7 @@ h3 { color: var(--ink); }
 }
 
 .footer {
-  width: 100%; max-width: 1040px; margin: 56px auto 0;
+  width: 100%; max-width: 1280px; margin: 56px auto 0;
   padding: 20px 0 32px; border-top: 1px solid var(--line);
   color: var(--muted); font-size: 13px;
 }
@@ -364,9 +368,8 @@ h3 { color: var(--ink); }
 .summary__status svg { flex: none; }
 .summary__text { margin: 0; color: var(--text-2); font-size: 14px; max-width: 62ch; }
 .summary__headline {
-  margin: 0; max-width: 36ch; font-family: var(--serif); font-size: 32px;
-  line-height: 1.2; letter-spacing: -0.01em; color: var(--ink); text-wrap: balance;
-  font-variant-numeric: lining-nums;
+  margin: 0; max-width: 36ch; font-size: 28px; font-weight: 600;
+  line-height: 1.25; letter-spacing: -0.015em; color: var(--ink); text-wrap: balance;
 }
 .summary .gauge { max-width: 640px; }
 .figures {
@@ -388,7 +391,7 @@ h3 { color: var(--ink); }
 .figures dt { color: var(--muted); font-size: 13px; }
 .figures dd { margin: 0; }
 .figures__value {
-  font-family: var(--serif); font-size: 30px; font-weight: 700; line-height: 1.2;
+  font-family: var(--mono); font-size: 28px; font-weight: 500; line-height: 1.2; letter-spacing: -0.03em;
   color: var(--ink); font-variant-numeric: tabular-nums;
 }
 .figures__value .ci { font-family: var(--sans); font-size: 14px; font-weight: 500; }
@@ -480,7 +483,7 @@ h3 { color: var(--ink); }
 .step h3 { margin: 0; font-size: 16px; }
 .step p { margin: 0; color: var(--text-2); font-size: 14px; }
 .step__num {
-  font-family: var(--serif); font-size: 13px; font-weight: 700; color: var(--muted);
+  font-family: var(--mono); font-size: 13px; font-weight: 500; color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
 
@@ -523,7 +526,7 @@ h3 { color: var(--ink); }
 @media (hover: hover) and (pointer: fine) {
   .table tbody tr:hover td { background: var(--surface-2); }
 }
-.num { text-align: right !important; font-variant-numeric: tabular-nums; }
+.num { text-align: right !important; font-family: var(--mono); font-variant-numeric: tabular-nums; }
 .row-meta { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); }
 /* Разница с первым сценарием в сравнении -- мелко под значением */
 .delta { display: block; margin-top: 2px; font-size: 12px; font-weight: 500; color: var(--muted); white-space: nowrap; }
@@ -568,8 +571,8 @@ h3 { color: var(--ink); }
   color: var(--muted); font-size: 13px; line-height: 1.35;
 }
 .card__value {
-  display: block; color: var(--ink); font-family: var(--serif); font-size: 26px;
-  font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums;
+  display: block; color: var(--ink); font-family: var(--mono); font-size: 26px; letter-spacing: -0.03em;
+  font-weight: 500; line-height: 1.2; font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
 
@@ -757,7 +760,7 @@ h3 { color: var(--ink); }
 .daychart__stats dt { font-size: 13px; color: var(--muted); }
 .daychart__stats dd {
   transition: color 200ms ease;
-  margin: 2px 0 0; font-family: var(--serif); font-size: 24px; font-weight: 700; color: var(--ink);
+  margin: 2px 0 0; font-family: var(--mono); font-size: 24px; font-weight: 500; letter-spacing: -0.03em; color: var(--ink);
   white-space: nowrap; font-variant-numeric: tabular-nums;
 }
 .daychart__stats small { font-size: 13px; font-weight: 500; color: var(--muted); }
@@ -845,7 +848,7 @@ h3 { color: var(--ink); }
 }
 
 /* ---------- Раскладка страницы сценария ---------- */
-.content--wide { max-width: 1240px; }
+.content--wide { max-width: 1280px; }
 /* Ссылки на разделы под заголовком */
 .toc { display: flex; flex-wrap: wrap; gap: 6px; margin: -6px 0 20px; }
 /* Сворачиваемые разделы (fold.js): заголовок -- кнопка со стрелкой */
@@ -1099,11 +1102,11 @@ section[id], h2[id] { scroll-margin-top: 16px; }
 .error-page p { margin: 0 0 18px; }
 .error-page__code {
   display: grid; gap: 2px; padding: 16px 24px; border-radius: 12px;
-  background: var(--tile); color: #cfc6b6; text-align: center;
+  background: var(--tile); color: #b6bdc7; text-align: center;
   font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase;
 }
 .error-page__code strong {
-  color: #f4efe6; font-family: var(--serif); font-size: 42px; line-height: 1.1;
+  color: #e8ebf0; font-family: var(--mono); font-size: 42px; font-weight: 500; line-height: 1.1;
   letter-spacing: 0.02em;
   font-variant-numeric: tabular-nums;
 }
@@ -1271,27 +1274,16 @@ section[id], h2[id] { scroll-margin-top: 16px; }
 
 /* ---------- Узкие экраны ---------- */
 @media (max-width: 800px) {
-  /* Меню -- полоса сверху: название, под ним ссылки в одну строку
-     (на совсем узком экране строка прокручивается) */
-  .side { border-right: 0; border-bottom: 1px solid var(--line); }
-  .side__inner { position: relative; min-height: 0; gap: 4px; padding: 12px 16px 6px; }
-  .theme { position: absolute; top: 9px; right: 16px; margin: 0; }
-  .theme button { flex: none; width: 36px; min-height: 32px; padding: 0; }
-  .brand { margin-right: 124px; }
-  .theme button span {
-    /* то же, что .sr-only: подпись остаётся для экранной читалки */
-    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
-    overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
-  }
-  .brand { padding: 2px 0; }
-  .brand small { display: none; }
-  .brand__mark { width: 30px; height: 30px; }
+  /* Шапка в две строки: название и тема, под ними разделы (строка
+     прокручивается, если не помещается) */
+  .top__inner { padding: 8px 16px 6px; gap: 4px 12px; }
+  .theme { margin-left: auto; }
   .nav {
-    flex-direction: row; overflow-x: auto; scrollbar-width: none; margin: 0 -10px;
+    order: 3; flex-basis: 100%; overflow-x: auto; scrollbar-width: none; margin: 0 -10px;
   }
   .nav::-webkit-scrollbar { display: none; }
-  .nav a { min-height: 40px; white-space: nowrap; }
-  .nav svg, .nav .nav__home { display: none; }
+  .nav a { min-height: 40px; }
+  .nav a.nav__new { margin-left: 0; }
   .main { padding: 20px 16px 0; }
   h1 { font-size: 26px; }
   .hero h1 { font-size: 32px; }
@@ -1331,7 +1323,7 @@ section[id], h2[id] { scroll-margin-top: 16px; }
   .table--cards td:first-child { grid-column: 1 / -1; font-size: 15px; }
   .table--cards td[data-label]::before {
     content: attr(data-label); display: block; margin-bottom: 2px;
-    font-size: 11px; font-weight: 600; color: var(--muted);
+    font-family: var(--sans); font-size: 11px; font-weight: 600; color: var(--muted);
   }
   /* Редактор по часам: на телефоне только поля, без полос и клеток */
   .hours__table td, .hours__table tbody th, .hours__table thead th { padding-left: 3px; padding-right: 3px; }

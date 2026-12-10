@@ -121,7 +121,7 @@ Caddy с HTTPS. Пошаговая инструкция: [deploy/README.md](depl
 | `static/live.js` | «живой день»: анимация дня на `<canvas>` |
 | `static/sandbox.js` | «По часам»: клетки окон — ползунки, оценка по Эрлангу, имитация на сервере |
 | `static/busy.js` | индикатор ожидания на кнопках форм |
-| `static/fonts/` | шрифт Golos Text (SIL Open Font License, текст лицензии рядом) |
+| `static/fonts/` | шрифты Onest и JetBrains Mono (SIL Open Font License, тексты лицензий рядом) |
 | `validate.py` | верификация модели |
 | `test_*.py` | модульные тесты |
 | `instance/` | файл базы данных (создаётся автоматически) |
