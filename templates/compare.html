@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import error_margin, signed %}
+{% from "_macros.html" import minutes, signed, wait_margin %}
 {% block title %}Сравнение{% endblock %}
 
 {% block content %}
@@ -47,9 +47,11 @@
             <tr>
               <td class="name-cell"><a href="{{ url_for('main.detail', scenario_id=s.id) }}">{{ s.name }}</a>
                 <span class="row-meta">{{ s.created_at.strftime('%d.%m.%Y %H:%M') }}{% if loop.first and chosen|length > 1 %} · с ним сравниваются остальные{% endif %}</span></td>
-              <td class="num nowrap {{ 'good' if run.meets_limit() else 'bad' }}"><span class="pill">{{ run.worst_hourly_p95|wait(s.wait_limit) }}</span> {{ error_margin(run.worst_hour_ci) }}
-                {% if not loop.first %}<span class="delta">{{ signed(run.worst_hourly_p95 - base.worst_hourly_p95) }}&nbsp;мин</span>{% endif %}</td>
-              <td class="num nowrap">{{ run.mean_wait|num }} {{ error_margin(run.ci.mean_wait) }}</td>
+              <td class="num nowrap {{ 'good' if run.meets_limit() else 'bad' }}"><span class="pill">{{ minutes(run.worst_hourly_p95, s.wait_limit, false) }}</span> {{ wait_margin(run.worst_hourly_p95, run.worst_hour_ci) }}
+                {% if not loop.first %}{% set d = run.worst_hourly_p95 - base.worst_hourly_p95 %}<span class="delta">
+                  {%- if d|abs >= 1000 %}{{ '+' if d > 0 else '−' }}{{ minutes(d|abs) }}{% else %}{{ signed(d) }}&nbsp;мин{% endif -%}
+                </span>{% endif %}</td>
+              <td class="num nowrap">{{ minutes(run.mean_wait, none, false) }} {{ wait_margin(run.mean_wait, run.ci.mean_wait) }}</td>
               <td class="num">{{ run.cost_per_day|num(0) }}
                 {% if not loop.first %}<span class="delta">{{ signed(run.cost_per_day - base.cost_per_day, 0) }}&nbsp;₽</span>{% endif %}</td>
               <td class="num">{{ run.paid_hours|num }}

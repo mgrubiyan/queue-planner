@@ -799,6 +799,18 @@ class AppTest(unittest.TestCase):
         self.assertEqual(format_wait(9.96, 10), "10,0")
         self.assertEqual(format_wait(12.34, 10), "12,3")
 
+    def test_long_waits_in_hours_and_days(self):
+        # Перегрузка: 103 597,5 мин не читается -- часы и сутки
+        template = self.app.jinja_env.from_string(
+            '{% from "_macros.html" import minutes %}'
+            "{{ minutes(v, 10) }}|{{ minutes(v, 10, false) }}")
+        shown = {v: template.render(v=v).replace("&nbsp;", " ")
+                 for v in (27.5, 999.9, 1067.6, 2880, 103597.5)}
+        self.assertEqual(shown, {
+            27.5: "27,5 мин|27,5", 999.9: "999,9 мин|999,9",
+            1067.6: "17,8 ч|17,8 ч", 2880: "2,0 сут|2,0 сут",
+            103597.5: "72 сут|72 сут"})
+
     def test_compare_name_with_dollar_signs(self):
         # «$» в названии -- не формула matplotlib.
         scenario_id = self.create(name=r"Касса $\foo$ и $x^$")

@@ -2,6 +2,20 @@
 // в planner.py. Общая для формы (hours.js) и ползунков (sandbox.js):
 // подключается раньше них.
 
+// Долгое ожидание (перегрузка) -- в часах или сутках, как макрос
+// minutes в _macros.html: от 1000 мин -- «17,8 ч», от 48 ч -- «72 сут».
+// Короче -- null: минуты каждый пишет сам (с нормативом или без).
+function longWait(minutes) {
+  const fixed = (v, d) => v.toLocaleString("ru-RU", {
+    minimumFractionDigits: d, maximumFractionDigits: d,
+  });
+  if (minutes >= 2880) {
+    return `${fixed(minutes / 1440, minutes >= 14400 ? 0 : 1)}\u00a0сут`;
+  }
+  if (minutes >= 1000) return `${fixed(minutes / 60, 1)}\u00a0ч`;
+  return null;
+}
+
 // 95-й процентиль ожидания, мин: lam -- клиентов в минуту, s -- среднее
 // время обслуживания, c -- окон. Окна не справляются (lam * s >= c) --
 // бесконечность: очередь растёт без конца.

@@ -309,7 +309,7 @@
         let title = `${labels[index]}: ${count} ${plural(count)}`;
         if (p95) {
           column.bar.dataset.state = p95[index] <= limit ? "ok" : "bad";
-          title += `, 95 % ждут не дольше ${format(p95[index])} мин`;
+          title += `, 95 % ждут не дольше ${minutes(p95[index])}`;
         } else {
           delete column.bar.dataset.state;
         }
@@ -318,7 +318,7 @@
       ui.hours.textContent = hoursText(windows.reduce((a, b) => a + b, 0) * slot / 60);
       if (p95) {
         const worst = Math.max(...p95);
-        ui.worst.textContent = `${format(worst)} мин`;
+        ui.worst.textContent = minutes(worst);
         ui.worst.className = worst <= limit ? "good" : "bad";
       }
     }
@@ -422,6 +422,11 @@
 
   function format(value) {
     return decimal.format(value);
+  }
+
+  // Перегрузка -- в часах или сутках (longWait из erlang.js)
+  function minutes(value) {
+    return longWait(value) ?? `${format(value)}\u00a0мин`;
   }
 
   // Формы слова для 1, 2 и 5: 1 окно, 2 окна, 5 окон, 11 окон, 21 окно

@@ -1288,6 +1288,12 @@ section[id], h2[id] { scroll-margin-top: 16px; }
   .footer { margin-top: 40px; }
 }
 
+/* На бумаге столбики «По часам» видны, даже если график ещё не
+   показывался на экране (is-waiting) */
+@media print {
+  .daychart.is-waiting .daychart__sim { transform: none; }
+}
+
 @media (max-width: 600px) {
   /* Таблицы помещаются по ширине телефона: отступы ячеек меньше,
      погрешность -- под числом, а не рядом. */
