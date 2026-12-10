@@ -284,11 +284,14 @@ h3 { color: var(--ink); }
 .btn--danger { color: var(--bad-text); }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .btn:disabled:active { transform: none; }
+/* «Как сейчас» в «По часам», когда окна и так текущие (sandbox.js) */
+.btn[data-role="reset"][aria-disabled="true"] { opacity: 0.5; cursor: default; transform: none; }
 /* hover только для мыши: на телефоне он «залипает» после касания */
 @media (hover: hover) and (pointer: fine) {
-  .btn:hover { border-color: var(--ink); color: var(--ink); }
-  .btn--primary:hover { background: var(--ink-2); border-color: var(--ink-2); color: var(--on-ink); }
-  .btn--danger:hover { border-color: var(--bad-text); color: var(--bad-text); }
+  /* У недоступной кнопки hover нет: она не должна казаться нажимаемой */
+  .btn:where(:not(:disabled, [aria-disabled="true"])):hover { border-color: var(--ink); color: var(--ink); }
+  .btn--primary:where(:not(:disabled, [aria-disabled="true"])):hover { background: var(--ink-2); border-color: var(--ink-2); color: var(--on-ink); }
+  .btn--danger:where(:not(:disabled, [aria-disabled="true"])):hover { border-color: var(--bad-text); color: var(--bad-text); }
 }
 
 /* Форма отправлена, сервер считает (см. static/busy.js) */
@@ -939,6 +942,9 @@ section[id], h2[id] { scroll-margin-top: 16px; }
   transition: border-color 150ms ease, box-shadow 150ms ease;
 }
 .field textarea { resize: vertical; }
+/* Одна высота у полей и списков: иначе в одном ряду 44, 47 и 49 px
+   (у списка, числа и времени со значком часов) */
+.field > input, .field > select { min-height: 48px; }
 .field input:focus, .field textarea:focus, .field select:focus {
   outline: none; border-color: var(--ok); box-shadow: var(--focus-ring);
 }
@@ -970,9 +976,9 @@ section[id], h2[id] { scroll-margin-top: 16px; }
 .hours__tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
 .btn--small { min-height: 40px; padding: 0 14px; font-size: 14px; }
 .btn--ghost { border-color: transparent; background: transparent; color: var(--ok); }
-/* Фокус на скрытом поле файла -- рамка у кнопки-подписи */
-.btn:focus-within { outline: 2px solid var(--ok); outline-offset: 2px; }
-.btn:has(input:focus:not(:focus-visible)) { outline: none; }
+/* Фокус на скрытом поле файла -- рамка у кнопки-подписи (только с
+   клавиатуры: :focus-within сработал бы и на кнопке, нажатой мышью) */
+.btn:has(input:focus-visible) { outline: 2px solid var(--ok); outline-offset: 2px; }
 .hours__preset {
   min-height: 40px; padding: 0 32px 0 12px; border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm); font: inherit; font-size: 14px; font-weight: 600;
