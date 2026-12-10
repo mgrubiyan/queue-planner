@@ -209,13 +209,13 @@
               текущего без запроса к серверу; ?show=plan -- сразу (так
               окно подбора возвращает на эту страницу) #}
            {% if pair and pair.latest %}
-           data-pair-windows='{{ pair.windows|tojson }}'
-           data-pair-p95='{{ pair.latest.details.hourly|map(attribute="p95_wait")|list|tojson }}'
-           data-pair-cost="{{ pair.latest.cost_per_day }}"
-           data-pair-days="{{ pair.days }}"
-           data-pair-evaluations="{{ pair.plan_source.evaluations or '' }}"
-           data-pair-shortage='{{ (pair.plan_source.shortage or "")|tojson }}'
-           data-pair-show="{{ 'yes' if request.args.get('show') == 'plan' }}"
+           {% set snapshot = pair.plan_source %}
+           data-pair='{{ {"windows": pair.windows,
+                          "p95": pair.latest.details.hourly|map(attribute="p95_wait")|list,
+                          "cost": pair.latest.cost_per_day, "days": pair.days,
+                          "evaluations": snapshot.evaluations,
+                          "shortage": snapshot.shortage,
+                          "show": request.args.get("show") == "plan"}|tojson }}'
            {% endif %}>
     {# Заголовок -- над карточкой, как у остальных разделов #}
     <div class="daychart__title">

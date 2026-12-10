@@ -28,6 +28,11 @@ PLANNER_SLOT = threading.BoundedSemaphore(1)
 BUSY_MESSAGE = ("Сервер сейчас подбирает расписание для другого "
                 "пользователя. Попробуйте через минуту.")
 PLAN_SUFFIX = " (подобранное расписание)"
+# Проверка «пары ещё нет» и сохранение -- под одной блокировкой: слот
+# подбора освобождается раньше сохранения (оно считает расчёт секунды),
+# и второй подбор того же сценария иначе сохранил бы вторую пару.
+# Процесс на сервере один, поэтому блокировки в памяти достаточно.
+SAVE_LOCK = threading.Lock()
 
 
 class PlanRejected(Exception):
@@ -68,7 +73,10 @@ def plan_now(source: Scenario) -> Scenario:
     if problem:
         raise PlanRejected(problem,
                            source_gone=source_gone(current, created_at))
-    return save_plan(current, plan, time.perf_counter() - started)
+    with SAVE_LOCK:
+        # Пока шёл подбор, пару мог сохранить другой запрос
+        return pair_of(current) or save_plan(
+            current, plan, time.perf_counter() - started)
 
 
 def planner_args(source: Scenario) -> dict:
@@ -238,7 +246,10 @@ def stream_plan(source: Scenario) -> Response:
             if problem:
                 yield sse("failed", {"message": problem})
                 return
-            save_plan(current, value, time.perf_counter() - started)
+            with SAVE_LOCK:
+                # Пока шёл подбор, пару мог сохранить другой запрос
+                if pair_of(current) is None:
+                    save_plan(current, value, time.perf_counter() - started)
             yield sse("done", {"url": shown})
         except ServiceUnavailable:
             # calculate() не дождался очереди расчётов: это занятость,

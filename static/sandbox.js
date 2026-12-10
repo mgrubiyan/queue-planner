@@ -83,13 +83,16 @@
     // Подобранное расписание этого сценария (пара, если подбор уже был).
     // Его цифры -- из сохранённого расчёта: на тех же днях это ровно то,
     // что посчитал бы try.json, и запрос не нужен
+    // (У большого сценария подбор и try.json идут на укороченной
+    // выборке, а текущие цифры страницы -- на полной: тогда разницу
+    // затрат честно считает только try.json)
     const pairButton = role("pair");
-    const pairWindows = data.pairWindows ? JSON.parse(data.pairWindows) : null;
+    const pair = data.pair ? JSON.parse(data.pair) : null;
+    const pairWindows = pair?.windows ?? null;
     const pairKey = pairWindows ? key(pairWindows) : null;
-    if (pairWindows && Number(data.pairDays) === pageDays) {
+    if (pair && pair.days === pageDays) {
       results.set(pairKey, {
-        days: pageDays, hourly_p95: JSON.parse(data.pairP95),
-        cost: Number(data.pairCost), base_cost: cost,
+        days: pageDays, hourly_p95: pair.p95, cost: pair.cost, base_cost: cost,
       });
     }
     let windows = current.slice();
@@ -198,11 +201,11 @@
 
     // Что сказать о подобранном: как его проверяли и чего не хватило
     function pairNote() {
-      const count = Number(data.pairEvaluations);
+      const count = pair.evaluations;
       const tried = count
         ? `, подбор проверил ${count} ${plural(count, ["вариант", "варианта", "вариантов"])}`
         : "";
-      const shortage = JSON.parse(data.pairShortage || '""');
+      const shortage = pair.shortage;
       return `Подобранное расписание сохранено к этому сценарию${tried}; ` +
         "проверено и на второй, независимой выборке клиентов. " +
         (shortage ? `${shortage} ` : "");
@@ -409,7 +412,7 @@
     render();
     // Окно подбора вернуло сюда (?show=plan): сразу подобранное. Адрес --
     // без параметра, чтобы обновление страницы показало её как обычно
-    if (pairWindows && data.pairShow === "yes") {
+    if (pair?.show) {
       apply(pairWindows);
       history.replaceState(null, "", location.pathname + location.hash);
     }

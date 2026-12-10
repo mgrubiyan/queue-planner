@@ -924,7 +924,7 @@ class AppTest(unittest.TestCase):
         url = f"/scenarios/{source_id}?show=plan#hours"
         self.assertIn(f'event: done\ndata: {{"url": "{url}"}}', text)
         page = self.client.get(url).get_data(as_text=True)
-        self.assertIn('data-pair-show="yes"', page)
+        self.assertIn('"show": true', page)
         plan_id = int(re.search(r'data-role="pair" href="/scenarios/(\d+)"',
                                 page).group(1))
         text = self.client.get(f"/scenarios/{plan_id}").get_data(as_text=True)
@@ -1021,7 +1021,7 @@ class AppTest(unittest.TestCase):
         # Страница исходного: вместо подбора -- подобранное и сравнение
         page = self.client.get(f"/scenarios/{source_id}").text
         self.assertIn(f'data-role="pair" href="/scenarios/{plan_id}"', page)
-        self.assertIn("data-pair-windows=", page)
+        self.assertIn("data-pair=", page)
         self.assertIn(f'href="/compare?ids={source_id}&amp;ids={plan_id}"',
                       page)
         self.assertIn("Сравнить с подобранным", page)
