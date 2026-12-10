@@ -283,18 +283,22 @@
 
   // Худший интервал, сколько интервалов нарушают норматив и загрузка
   // окон за день -- по тем же числам, что таблица
+  // (Только по таблице: в режиме «Ввести списком» или без таблицы
+  // её числа не те, что на экране, -- оценки нет)
   function summary() {
+    estimate.hidden = !active || !raw.hidden;
+    if (estimate.hidden) return;
     const s = service();
     const limit = number(limitField);
-    const verdict = part("verdict");
-    estimate.hidden = false;
     if (s === null || limit === null || limit <= 0 || !arrivals.length) {
-      verdict.textContent = "Заполните поток, окна, время обслуживания и норматив.";
-      verdict.className = "estimate__verdict";
+      showVerdict("Заполните поток, окна, время обслуживания и норматив.", "");
       for (const name of ["worst", "bad", "load"]) part(name).textContent = "—";
       return;
     }
-    const waits = arrivals.map((a, i) => erlangWait95(a / slotMin, s, windows[i]));
+    // Окон больше, чем примет сервер, не бывает: формула шла бы по
+    // каждому окну, и огромное число в поле подвесило бы вкладку
+    const waits = arrivals.map((a, i) =>
+      erlangWait95(a / slotMin, s, Math.min(windows[i], MAX_WINDOWS)));
     const worst = Math.max(...waits);
     const at = waits.indexOf(worst);
     const bad = waits.filter((w) => w > limit).length;
@@ -307,8 +311,15 @@
       : "нигде";
     part("load").textContent = capacity
       ? `${Math.round((100 * work) / capacity)} %` : "окна закрыты";
-    verdict.textContent = bad ? "Норматив нарушен" : "Норматив выполнен";
-    verdict.className = `estimate__verdict ${bad ? "bad" : "good"}`;
+    showVerdict(bad ? "Норматив нарушен" : "Норматив выполнен", bad ? "bad" : "good");
+  }
+
+  // Вердикт читается экранной читалкой (aria-live): переписывается,
+  // только когда изменился, а не на каждое нажатие клавиши
+  function showVerdict(text, state) {
+    const verdict = part("verdict");
+    if (verdict.textContent !== text) verdict.textContent = text;
+    verdict.className = `estimate__verdict ${state}`.trim();
   }
   limitField.addEventListener("input", summary);
 
@@ -786,6 +797,7 @@
       // свои сообщения
       closeWrap.hidden = true;
       errors.hidden = true;
+      estimate.hidden = true;
       rawButton.textContent = "Показать таблицей";
       arrivalsField.focus();
       return;

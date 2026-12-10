@@ -560,7 +560,6 @@ h3 { color: var(--ink); }
 .page-head h1 { margin: 0; }
 .page-head p { margin: 6px 0 0; max-width: 640px; overflow-wrap: anywhere; }
 /* Заголовок и одна кнопка в строку: кнопка по линии текста заголовка */
-.page-head--inline { align-items: center; }
 .back {
   display: inline-block; margin-bottom: 6px;
   font-size: 13px; font-weight: 600; text-decoration: none;
@@ -917,6 +916,9 @@ td.num { font-family: var(--mono); }
 .daychart__key--sim { background: var(--ok-fill); }
 .daychart__key--bad { background: var(--bad-fill); }
 .daychart__key--erl { border: 1.5px dashed var(--muted); }
+.daychart__key--was { border: 1.5px solid var(--line-strong); }
+/* Контур «как сейчас» -- только под другим расписанием */
+.daychart:not(.is-trial) .daychart__legend-was { display: none; }
 .daychart__key--limit { height: 0; border-top: 1.5px dashed var(--bad-fill); vertical-align: 3px; }
 .daychart__status { min-height: 1.4em; margin: 0; font-size: 14px; color: var(--muted); }
 @media (prefers-reduced-motion: reduce) {

@@ -4,22 +4,25 @@
 
 {% block content %}
 {# «Новый сценарий» -- в шапке сайта #}
-<div class="page-head page-head--inline">
+<div class="page-head">
   <h1>Сценарии</h1>
 </div>
 {% if scenarios %}
   {# Сводка: сколько сценариев укладываются в норматив #}
-  {% set ns = namespace(ok=0, bad=0, pairs=0) %}
-  {% for s in scenarios %}
-    {% if scenarios.paired(s) %}{% set ns.pairs = ns.pairs + 1 %}{% endif %}
+  {# Подобранное под своим исходным -- не отдельный сценарий: его
+     считает последняя плитка #}
+  {% set ns = namespace(all=0, ok=0, bad=0, pairs=0) %}
+  {% for s in scenarios if not scenarios.paired(s) %}
+    {% set ns.all = ns.all + 1 %}
+    {% if scenarios.plans_of(s) %}{% set ns.pairs = ns.pairs + 1 %}{% endif %}
     {% if s.latest %}
       {% if s.latest.meets_limit() %}{% set ns.ok = ns.ok + 1 %}{% else %}{% set ns.bad = ns.bad + 1 %}{% endif %}
     {% endif %}
   {% endfor %}
   <dl class="figures">
-    <div><dt>сценариев</dt><dd class="figures__value">{{ scenarios|length }}</dd></div>
-    <div><dt>норматив выполнен</dt><dd class="figures__value good">{{ ns.ok }}</dd></div>
-    <div><dt>норматив нарушен</dt><dd class="figures__value bad">{{ ns.bad }}</dd></div>
+    <div><dt>сценариев</dt><dd class="figures__value">{{ ns.all }}</dd></div>
+    <div><dt>норматив выполнен</dt><dd class="figures__value{{ ' good' if ns.ok }}">{{ ns.ok }}</dd></div>
+    <div><dt>норматив нарушен</dt><dd class="figures__value{{ ' bad' if ns.bad }}">{{ ns.bad }}</dd></div>
     <div><dt>с подобранным расписанием</dt><dd class="figures__value">{{ ns.pairs }}</dd></div>
   </dl>
   {# Отмеченные строки -- на страницу сравнения: флажки в таблице

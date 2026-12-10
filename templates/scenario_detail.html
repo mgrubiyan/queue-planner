@@ -388,6 +388,7 @@
           <span><i class="daychart__key daychart__key--sim"></i>имитация, {{ scenario.days }}&nbsp;дней</span>
           <span><i class="daychart__key daychart__key--bad"></i>норматив нарушен</span>
           <span data-js hidden><i class="daychart__key daychart__key--erl"></i>по формуле Эрланга</span>
+          <span class="daychart__legend-was"><i class="daychart__key daychart__key--was"></i>как сейчас</span>
           <span><i class="daychart__key daychart__key--limit"></i>норматив {{ limit|num }}&nbsp;мин</span>
         </p>
         <a href="{{ url_for('main.export', scenario_id=scenario.id) }}" download>Скачать таблицу (CSV для Excel)</a>
