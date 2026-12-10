@@ -116,11 +116,16 @@
    (после hours.js -- он заменяет поля потока и окон таблицей) #}
 <script>
   addEventListener("DOMContentLoaded", () => {
-    const field = [...document.querySelectorAll(".field--error")]
+    // Ошибки списков потока и окон hours.js переносит в свой блок над
+    // таблицей -- его тоже считаем, по порядку на странице
+    const first = [...document.querySelectorAll(
+      ".field--error, [data-hours] [data-role=errors]:not(:empty)")]
       .find((f) => f.offsetParent !== null);
-    if (!field) return;
-    field.scrollIntoView({ block: "center" });
-    const control = [...field.querySelectorAll("input, select, textarea")]
+    if (!first) return;
+    first.scrollIntoView({ block: "center" });
+    const scope = first.closest("[data-hours]")?.querySelector("[data-role=rows]")
+      ?? first;
+    const control = [...scope.querySelectorAll("input, select, textarea")]
       .find((c) => c.type !== "hidden" && c.offsetParent !== null);
     control?.focus({ preventScroll: true });
   });

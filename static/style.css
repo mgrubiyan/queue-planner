@@ -196,7 +196,6 @@ h3 { color: var(--ink); }
   border: 1px solid var(--line-strong); box-shadow: var(--shadow);
 }
 .skip-link:focus { top: 12px; }
-main:focus { outline: none; }
 
 /* ---------- Каркас: меню слева, содержимое справа ----------
    flex-wrap: когда рядом не помещаются 252 + 548 px, меню уходит

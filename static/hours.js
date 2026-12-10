@@ -235,6 +235,11 @@
     midnight.textContent = late
       ? "День заходит за полночь: передвиньте открытие или закрытие" : "";
     closeWrap.classList.toggle("field--error", late);
+    if (!late) {
+      for (const e of [...errors.children]) {
+        if (e.textContent.includes("полночь")) e.remove();
+      }
+    }
     timeHead.textContent = slotMin === 60 ? "Час" : "Интервал";
     flowHead.textContent = `Клиентов ${per()}`.replace(/ /g, "\u00a0");
     cells.forEach((cell, i) => {
@@ -396,17 +401,9 @@
     }
   });
 
-  function openChanged() {
-    const start = startMinute();
-    if (start !== null && start + arrivals.length * slotMin > 24 * 60) {
-      say("День заходит за полночь: передвиньте открытие или закрытие.");
-    }
-    refresh();
-  }
-
   openField.addEventListener("input", refresh);
-  openField.addEventListener("change", openChanged);
-  minuteField.addEventListener("change", openChanged);
+  openField.addEventListener("change", refresh);
+  minuteField.addEventListener("change", refresh);
 
   // 45 клиентов на 2 интервала -> 23 и 22: сумма та же
   function split(count, parts) {
@@ -452,11 +449,6 @@
           (longer ? " День удлинился до границы нового интервала." : ""));
     }
     build();
-    const start = startMinute();
-    if (start !== null && start + arrivals.length * slotMin > 24 * 60) {
-      say(`${status.textContent} День заходит за полночь: передвиньте ` +
-          "открытие или закрытие.");
-    }
   });
 
   serviceField.addEventListener("input", refresh);
