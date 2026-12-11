@@ -9,6 +9,11 @@
   const zoomed = [];
 
   window.addEventListener("beforeprint", () => {
+    // Свёрнутый раздел на экране скрыт, и ширина его таблицы -- 0; на
+    // бумаге он раскрыт. Мерить -- раскрытым (до отрисовки он снова
+    // свёрнут, на экране ничего не мелькнёт)
+    const folded = [...document.querySelectorAll(".is-folded")];
+    for (const section of folded) section.classList.remove("is-folded");
     for (const wrap of document.querySelectorAll(WRAPS)) {
       // Наименьшая ширина таблицы, а не нынешняя: на широком экране она
       // растянута и без нужды ужалась бы
@@ -22,6 +27,7 @@
       wrap.style.zoom = String(PAPER / width);
       zoomed.push(wrap);
     }
+    for (const section of folded) section.classList.add("is-folded");
   });
   window.addEventListener("afterprint", () => {
     for (const wrap of zoomed.splice(0)) wrap.style.zoom = "";

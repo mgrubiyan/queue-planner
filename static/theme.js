@@ -17,19 +17,23 @@
   const MEDIA = "@media (prefers-color-scheme: dark)";
   const originals = new Map();
 
+  // Картинка графика для темы value (auto -- исходная)
+  function variant(img, value) {
+    if (!originals.has(img)) originals.set(img, img.src);
+    const src = originals.get(img);
+    if (value === "auto") return src;
+    const svg = atob(src.slice(PREFIX.length));
+    if (!svg.includes(MEDIA)) return src;
+    const media = value === "dark" ? "@media all" : "@media not all";
+    return PREFIX + btoa(svg.replace(MEDIA, media));
+  }
+
+  function charts() {
+    return document.querySelectorAll(`img[src^="${PREFIX}"]`);
+  }
+
   function recolorCharts(value) {
-    for (const img of document.querySelectorAll(`img[src^="${PREFIX}"]`)) {
-      if (!originals.has(img)) originals.set(img, img.src);
-      const src = originals.get(img);
-      if (value === "auto") {
-        img.src = src;
-        continue;
-      }
-      const svg = atob(src.slice(PREFIX.length));
-      if (!svg.includes(MEDIA)) continue;
-      const media = value === "dark" ? "@media all" : "@media not all";
-      img.src = PREFIX + btoa(svg.replace(MEDIA, media));
-    }
+    for (const img of charts()) img.src = variant(img, value);
   }
 
   function stored() {
@@ -93,7 +97,19 @@
   document.addEventListener("theme:change", () => paintBar(root.dataset.theme || "auto"));
 
   // На бумаге графики всегда светлые, как и страница (@media print в
-  // style.css): тёмные подписи на белом листе почти не видны
+  // style.css): тёмные подписи на белом листе почти не видны. SVG в
+  // <img> печать не замечает (его @media видит экран), поэтому перед
+  // печатью картинка подменяется. Светлые варианты загружены заранее:
+  // картинку, уже загруженную страницей, браузер подставляет сразу, а не
+  // после печати (HTML, «list of available images»).
+  const preloaded = [];
+  setTimeout(() => {
+    for (const img of charts()) {
+      const light = new Image();
+      light.src = variant(img, "light");
+      preloaded.push(light);
+    }
+  }, 0);
   window.addEventListener("beforeprint", () => recolorCharts("light"));
   window.addEventListener("afterprint",
     () => recolorCharts(root.dataset.theme || "auto"));
