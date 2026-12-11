@@ -92,6 +92,12 @@
   }
   document.addEventListener("theme:change", () => paintBar(root.dataset.theme || "auto"));
 
+  // На бумаге графики всегда светлые, как и страница (@media print в
+  // style.css): тёмные подписи на белом листе почти не видны
+  window.addEventListener("beforeprint", () => recolorCharts("light"));
+  window.addEventListener("afterprint",
+    () => recolorCharts(root.dataset.theme || "auto"));
+
   const initial = root.dataset.theme || "auto";
   if (initial !== "auto") recolorCharts(initial);
   paintBar(initial);

@@ -1505,19 +1505,19 @@ section[id], h2[id] { scroll-margin-top: 16px; }
 
 /* Печать: результаты без управления. Тема на бумаге всегда светлая,
    свёрнутые разделы раскрыты (правило сворачивания -- только для
-   экрана), анимация «Живой день» и кнопки не печатаются. */
+   экрана), анимация «Живой день» и кнопки не печатаются; широкие
+   таблицы перед печатью ужимает print.js, графики светлеют -- theme.js */
 @media print {
   /* Столбики, шкала и смены нарисованы фоном: без этого браузер
      печатает только их контуры */
   :root, :root[data-theme] { color-scheme: light; print-color-adjust: exact; }
   body, .main { background: #fff; }
   .main { padding: 0; }
-  .top, .skip-link, .footer, .flash, .actions, .seg, .live, .fold__icon,
-  .daychart__mode, .daychart__status, dialog,
+  .top, .skip-link, .footer, .flash--message, .actions, .seg, .live,
+  .fold__icon, .daychart__status, dialog,
   a[href*="export.csv"] { display: none !important; }
   .summary, .versus, .figures > div, .daychart__panel, .chart-wrap,
   .card, tr, figure { break-inside: avoid; box-shadow: none; }
   h1, h2, h3 { break-after: avoid; }
-  .why .split > .why__charts { flex-basis: 100%; }
 }
 
