@@ -1116,7 +1116,7 @@ class AppTest(unittest.TestCase):
         import charts
         svg = base64.b64decode(charts.compare_hourly_chart(
             ["_b", "🎄", "Касса"], [540, 600], [[1, 2], [2, 3], [3, 4]],
-            10)).decode("utf-8")
+            [10, 10, 10])).decode("utf-8")
         for label in ("_b", "сценарий 2", "Касса"):
             self.assertIn(label, svg)
         # И на основном графике сравнения у такой полосы есть подпись
@@ -1130,14 +1130,34 @@ class AppTest(unittest.TestCase):
         import charts
         svg = base64.b64decode(charts.compare_hourly_chart(
             ["Норма", "Перегрузка"], [540, 600],
-            [[4, 8], [5000, 103597.5]], 10)).decode("utf-8")
+            [[4, 8], [5000, 103597.5]], [10, 10])).decode("utf-8")
         self.assertIn("72 сут", svg)
         self.assertIn("3,5 сут", svg)
         # И у полос «худший интервал» на общем графике сравнения
         svg = base64.b64decode(charts.compare_chart(
             ["Норма", "Перегрузка"], [8, 103597.5], [100, 200],
-            [1, 500], 10)).decode("utf-8")
+            [1, 500], [10, 10])).decode("utf-8")
         self.assertIn("72 сут", svg)
+
+    def test_compare_with_mixed_limits(self):
+        # Нормативы разные: потолок -- CAP наибольших, цвет -- по своему
+        # нормативу. Раньше шкала шла до 72 суток и прятала остальных.
+        import charts
+        self.assertEqual(charts._cap([10, 15], [8, 103597.5]), 45)
+        self.assertIsNone(charts._cap([10, 15], [0.5, 10]))
+        self.assertIsNone(charts._cap(None, [8, 103597.5]))
+        svg = base64.b64decode(charts.compare_chart(
+            ["Норма", "Перегрузка", "Тоже"], [8, 103597.5, 90000],
+            [100, 200, 300], [1, 500, 400], [10, 15, 30])).decode("utf-8")
+        self.assertIn("72 сут", svg)
+        self.assertIn("норматив сценария", svg)
+        self.assertIsNone(charts._common([10, 15]))
+        self.assertEqual(charts._common([15, 15]), 15)
+        svg = base64.b64decode(charts.compare_hourly_chart(
+            ["Норма", "Перегрузка"], [540, 600],
+            [[4, 8], [5000, 103597.5]], [10, 15])).decode("utf-8")
+        self.assertIn("72 сут", svg)
+        self.assertIn("норматив сценария", svg)
 
     def test_compare_tells_same_names_apart(self):
         first = self.create(name="Пункт")

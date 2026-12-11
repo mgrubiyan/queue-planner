@@ -295,10 +295,18 @@ def series_label(name: str, number: int, width: int = 30,
     return " " + label if label.startswith("_") else label
 
 
-def _cap(limit: float | None, highest: float) -> float | None:
-    """Потолок шкалы сравнения (CAP нормативов), если что-то выше него:
-    иначе перегрузка (десятки суток) прячет остальные столбики."""
-    return CAP * limit if limit and highest > CAP * limit else None
+def _cap(limits, peaks: list) -> float | None:
+    """Потолок шкалы сравнения -- CAP наибольших нормативов, если что-то
+    выше него: иначе перегрузка (десятки суток) прячет остальные
+    столбики. limits -- норматив каждого сценария (пусто -- неизвестны),
+    peaks -- наибольшее значение каждого."""
+    top = CAP * max(limits) if limits else None
+    return top if top and max(peaks) > top else None
+
+
+def _common(limits) -> float | None:
+    """Норматив, если он у всех сценариев один, иначе None."""
+    return limits[0] if limits and len(set(limits)) == 1 else None
 
 
 def _mark_clipped(ax, k: int, top: float, value: float,
@@ -316,22 +324,22 @@ def _mark_clipped(ax, k: int, top: float, value: float,
 
 
 def compare_hourly_chart(names: list, starts: list, p95: list,
-                         limit: float | None = None) -> str:
+                         limits: list | None = None) -> str:
     """95-й процентиль ожидания по часам для нескольких сценариев с
     одинаковыми часами работы: у каждого сценария свой маленький график
     на общей шкале (линии на одном графике сливались, а одинаковые
-    закрывали друг друга). Столбик -- выполнен ли норматив в этот час;
-    limit -- норматив, если он у всех один (иначе столбики нейтральные).
-    starts -- начало интервалов (минуты от полуночи)."""
+    закрывали друг друга). Столбик -- выполнен ли норматив сценария
+    в этот час; limits -- норматив каждого сценария (пусто -- столбики
+    нейтральные). starts -- начало интервалов (минуты от полуночи)."""
     return _compare_hourly(tuple(names), tuple(starts),
-                           tuple(map(tuple, p95)), limit)
+                           tuple(map(tuple, p95)), tuple(limits or ()))
 
 
 # Расчёты не меняются, а график на 12 сценариев рисуется ~0,3 с и
 # занимает десятки МБ: повторный показ того же сравнения -- из кэша
 @lru_cache(maxsize=8)
 def _compare_hourly(names: tuple, starts: tuple, p95: tuple,
-                    limit: float | None) -> str:
+                    limits: tuple) -> str:
     count = len(names)
     cols = 2 if count in (2, 4) else min(count, 3)
     rows = -(-count // cols)
@@ -344,8 +352,9 @@ def _compare_hourly(names: tuple, starts: tuple, p95: tuple,
     labels = [text if i % step == 0 else ""
               for i, text in enumerate(tick_labels(list(starts)))]
     # Шкала -- не выше трёх нормативов, как столбики «По часам»
-    top = _cap(limit, max(map(max, p95)))
+    top = _cap(limits, [max(values) for values in p95])
     for i, (ax, name, values) in enumerate(zip(axes, names, p95)):
+        limit = limits[i] if limits else None
         colors = ([state_color(v, limit) for v in values]
                   if limit is not None else NEUTRAL_COLOR)
         ax.bar(x, [min(v, top) for v in values] if top else values, 0.7,
@@ -371,11 +380,13 @@ def _compare_hourly(names: tuple, starts: tuple, p95: tuple,
     axes[0].yaxis.set_major_formatter(
         FuncFormatter(lambda v, _: format_number(v, 0)))
     fig.supylabel("95 % ждут не дольше, мин", fontsize=9)
-    if limit is not None:
+    if limits:
+        common = _common(limits)
         fig.legend([Patch(color=OK_COLOR), Patch(color=LIMIT_COLOR),
                     Line2D([], [], color=LIMIT_COLOR, linestyle="--")],
                    ["норматив выполнен", "норматив нарушен",
-                    f"норматив {limit:g} мин"],
+                    f"норматив {common:g} мин" if common is not None
+                    else "норматив сценария"],
                    loc="outside lower center", ncols=3, fontsize=8,
                    frameon=False)
     return _to_base64(fig)
@@ -383,12 +394,12 @@ def _compare_hourly(names: tuple, starts: tuple, p95: tuple,
 
 def compare_chart(names: list, p95: list, costs: list,
                   errors: list | None = None,
-                  limit: float | None = None) -> str:
+                  limits: list | None = None) -> str:
     """Сравнение сценариев: качество обслуживания и затраты.
 
     p95 -- 95-й процентиль ожидания в ХУДШИЙ час (тот же критерий,
     по которому проверяется норматив); errors -- его погрешность
-    (None -- неизвестна); limit -- норматив, если он у всех один.
+    (None -- неизвестна); limits -- норматив каждого сценария.
     """
     # Высота растёт с числом сценариев: одна полоса не должна занимать
     # весь график, а десять -- сливаться.
@@ -396,11 +407,11 @@ def compare_chart(names: list, p95: list, costs: list,
     left, right = fig.subplots(1, 2)
     y = range(len(names))
     # Шкала -- не дальше CAP нормативов, как на графике по часам
-    top = _cap(limit, max(p95))
+    top = _cap(limits, p95)
     shown = [min(v, top) for v in p95] if top else p95
-    # Норматив у сценариев разный -- цвет по нему не определить
-    colors = ([state_color(v, limit) for v in p95] if limit is not None
-              else NEUTRAL_COLOR)
+    # Цвет -- по нормативу своего сценария
+    colors = ([state_color(v, limit) for v, limit in zip(p95, limits)]
+              if limits else NEUTRAL_COLOR)
     left.barh(list(y), shown, height=0.6, color=colors)
     # «Усы» погрешности -- у необрезанных полос: у обрезанной её не видно
     marked = [k for k, e in enumerate(errors or [])
@@ -416,12 +427,21 @@ def compare_chart(names: list, p95: list, costs: list,
     if top:
         reach = [p95[k] + errors[k] for k in marked]
         left.set_xlim(0, max([top * 1.25, *reach]))
-    if limit is not None:
-        left.axvline(limit, color=LIMIT_COLOR, linestyle="--")
+    common = _common(limits)
+    if common is not None:
+        left.axvline(common, color=LIMIT_COLOR, linestyle="--")
         # Подпись над графиком, а не легендой: легенда закрывала полосы.
-        left.text(limit, 1.01, f"норматив {limit:g} мин",
+        left.text(common, 1.01, f"норматив {common:g} мин",
                   transform=left.get_xaxis_transform(), ha="center",
                   va="bottom", fontsize=8, color=LIMIT_COLOR)
+    elif limits:
+        # Нормативы разные: у каждой полосы -- отметка своего
+        for k, limit in enumerate(limits):
+            left.plot([limit, limit], [k - 0.42, k + 0.42],
+                      color=LIMIT_COLOR, linestyle="--", linewidth=1.2)
+        left.text(0, 1.01, "пунктир — норматив сценария",
+                  transform=left.transAxes, ha="left", va="bottom",
+                  fontsize=8, color=LIMIT_COLOR)
     left.set_yticks(list(y), [series_label(n, i + 1)
                               for i, n in enumerate(names)])
     # Названия вводят пользователи: «$» в них -- обычный символ, а не
