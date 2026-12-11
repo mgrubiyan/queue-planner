@@ -708,7 +708,7 @@ class AppTest(unittest.TestCase):
         page = self.client.get(f"/scenarios/{new_id}").get_data(as_text=True)
         # Итог подбора сразу под вердиктом: окон стало больше -- дороже
         self.assertIn("до и после подбора", page)
-        self.assertRegex(page, r'card__value">\+')
+        self.assertRegex(page, r'class="versus__delta">\+')
         self.assertIn(f'href="/scenarios/{source_id}">«Тестовый пункт»</a>',
                       page)
         self.assertIn(f'href="/compare?ids={source_id}&amp;ids={new_id}"',
@@ -1026,6 +1026,10 @@ class AppTest(unittest.TestCase):
                       page)
         self.assertIn("Сравнить с подобранным", page)
         self.assertNotIn(f'action="/scenarios/{source_id}/optimize"', page)
+        # Рядом с итогом -- карточка пары: «сейчас» и подобранное, ссылка
+        # на него поверх таблицы «По часам»
+        self.assertIn('class="versus"', page)
+        self.assertIn(f'href="/scenarios/{source_id}?show=plan#hours"', page)
 
         # Список: подобранное -- строкой сразу под исходным
         rows = self.client.get("/scenarios").get_data(as_text=True)
@@ -1033,6 +1037,10 @@ class AppTest(unittest.TestCase):
         pair_at = rows.index(f'href="/scenarios/{plan_id}"')
         self.assertLess(source_at, pair_at)
         self.assertIn('class="row--pair"', rows[source_at:pair_at])
+        # Флажки строк отправляют отмеченные сценарии на сравнение
+        self.assertIn('id="compare-pick" method="get" action="/compare"', rows)
+        self.assertIn(f'name="ids" value="{plan_id}" form="compare-pick"',
+                      rows)
 
         # «Живой день»: подобранное с ползунков -- зал «Подобранное»
         with self.app.app_context():

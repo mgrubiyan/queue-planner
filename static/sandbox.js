@@ -87,6 +87,10 @@
     // выборке, а текущие цифры страницы -- на полной: тогда разницу
     // затрат честно считает только try.json)
     const pairButton = role("pair");
+    // Окна по формуле -- одни и те же, пока страница открыта
+    const erlangButton = role("erlang");
+    const erlangWindows = erlangSchedule(arrivals, slot, service, limit, room);
+    const erlangKey = key(erlangWindows);
     const pair = data.pair ? JSON.parse(data.pair) : null;
     const pairWindows = pair?.windows ?? null;
     const pairKey = pairWindows ? key(pairWindows) : null;
@@ -168,6 +172,8 @@
       // disabled: так фокус с клавиатуры не слетает с нажатой кнопки
       reset.setAttribute("aria-disabled", String(!trial));
       pairButton?.setAttribute("aria-disabled", String(paired));
+      // Переключатель расписаний (.seg): выбранная кнопка -- плашкой
+      erlangButton.setAttribute("aria-pressed", String(trial && wanted === erlangKey));
       // Вернулись к уже посчитанным окнам («Как сейчас») -- их и рисуем
       if (fresh) shown = fresh;
       chart.classList.toggle("is-stale", !fresh);
@@ -390,8 +396,7 @@
     reset.addEventListener("click", () => {
       if (reset.getAttribute("aria-disabled") !== "true") apply(current);
     });
-    role("erlang").addEventListener("click", () =>
-      apply(erlangSchedule(arrivals, slot, service, limit, room)));
+    erlangButton.addEventListener("click", () => apply(erlangWindows));
     // Без JS ссылка ведёт на страницу подобранного; здесь -- поверх
     // текущего, в этой же панели
     pairButton?.addEventListener("click", (event) => {

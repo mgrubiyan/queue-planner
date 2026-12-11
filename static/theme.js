@@ -81,8 +81,20 @@
     if (e.persisted) set(stored());
   });
 
+  // Статус-бар телефона (meta theme-color): у выбранной темы -- её цвет
+  // шапки при любой теме системы, в «Авто» -- по системе
+  const BAR = { light: "#ffffff", dark: "#161a20" };
+  function paintBar(value) {
+    for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
+      const side = meta.media.includes("dark") ? "dark" : "light";
+      meta.content = BAR[value === "auto" ? side : value];
+    }
+  }
+  document.addEventListener("theme:change", () => paintBar(root.dataset.theme || "auto"));
+
   const initial = root.dataset.theme || "auto";
   if (initial !== "auto") recolorCharts(initial);
+  paintBar(initial);
   show(initial);
   box.hidden = false;
 })();

@@ -272,6 +272,57 @@
     sync();
   }
 
+  // ---------- Оценка по формуле сбоку от формы ----------
+  const estimate = form.querySelector("[data-role=erlang-summary]");
+  const part = (name) => estimate.querySelector(`[data-role="estimate-${name}"]`);
+  const oneDigit = new Intl.NumberFormat("ru-RU", {
+    minimumFractionDigits: 1, maximumFractionDigits: 1,
+  });
+  const waitText = (m) => (Number.isFinite(m)
+    ? longWait(m) ?? `${oneDigit.format(m)}\u00a0мин` : "очередь растёт");
+
+  // Худший интервал, сколько интервалов нарушают норматив и загрузка
+  // окон за день -- по тем же числам, что таблица
+  // (Только по таблице: в режиме «Ввести списком» или без таблицы
+  // её числа не те, что на экране, -- оценки нет)
+  function summary() {
+    estimate.hidden = !active || !raw.hidden;
+    if (estimate.hidden) return;
+    const s = service();
+    const limit = number(limitField);
+    if (s === null || limit === null || limit <= 0 || !arrivals.length) {
+      showVerdict("Заполните поток, окна, время обслуживания и норматив.", "");
+      for (const name of ["worst", "bad", "load"]) part(name).textContent = "—";
+      return;
+    }
+    // Окон больше, чем примет сервер, не бывает: формула шла бы по
+    // каждому окну, и огромное число в поле подвесило бы вкладку
+    const waits = arrivals.map((a, i) =>
+      erlangWait95(a / slotMin, s, Math.min(windows[i], MAX_WINDOWS)));
+    const worst = Math.max(...waits);
+    const at = waits.indexOf(worst);
+    const bad = waits.filter((w) => w > limit).length;
+    const work = arrivals.reduce((a, b) => a + b, 0) * s;
+    const capacity = windows.reduce((a, b) => a + b, 0) * slotMin;
+    part("worst-label").textContent = `Худший ${unit()}, 95 % ждут`;
+    part("worst").textContent = `${waitText(worst)} · ${rowLabel(at)}`;
+    part("bad").textContent = bad
+      ? `${bad} ${plural(bad, "интервал", "интервала", "интервалов")} из ${waits.length}`
+      : "нигде";
+    part("load").textContent = capacity
+      ? `${Math.round((100 * work) / capacity)} %` : "окна закрыты";
+    showVerdict(bad ? "Норматив нарушен" : "Норматив выполнен", bad ? "bad" : "good");
+  }
+
+  // Вердикт читается экранной читалкой (aria-live): переписывается,
+  // только когда изменился, а не на каждое нажатие клавиши
+  function showVerdict(text, state) {
+    const verdict = part("verdict");
+    if (verdict.textContent !== text) verdict.textContent = text;
+    verdict.className = `estimate__verdict ${state}`.trim();
+  }
+  limitField.addEventListener("input", summary);
+
   function totals() {
     const people = arrivals.reduce((a, b) => a + b, 0);
     // Окна по интервалам, переведённые в часы: 24,5 при шаге 30 мин
@@ -283,6 +334,7 @@
       `${plural(people, "клиент", "клиента", "клиентов")} · ` +
       `${hours.toLocaleString("ru-RU", { maximumFractionDigits: 2 })} ${word}. ` +
       "Оплаченные часы и затраты со сменами посчитаются после сохранения.";
+    summary();
   }
 
   // Списки для сервера -- из таблицы. В режиме «Ввести списком» поля
@@ -745,6 +797,7 @@
       // свои сообщения
       closeWrap.hidden = true;
       errors.hidden = true;
+      estimate.hidden = true;
       rawButton.textContent = "Показать таблицей";
       arrivalsField.focus();
       return;

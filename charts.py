@@ -30,14 +30,16 @@ from services import QUEUE_TAIL
 # (--bad-fill) значат только норматив: выполнен или нарушен (им же
 # нарисована линия норматива). Всё остальное -- нейтральное: среднее
 # (--bar-strong), очередь, гистограмма и затраты (NEUTRAL_COLOR).
-OK_COLOR = "#3b7dd8"
-LIMIT_COLOR = "#e8661c"
-MEAN_COLOR = "#c7beae"
-NEUTRAL_COLOR = "#8f8676"
-TEXT_COLOR = "#29241e"
-MUTED_COLOR = "#6a6256"
-BORDER_COLOR = "#cdc5b5"
-SURFACE_COLOR = "#fffdf9"  # фон панели графика (--surface)
+OK_COLOR = "#2160d9"
+LIMIT_COLOR = "#e2620f"
+MEAN_COLOR = "#b9c1cb"
+NEUTRAL_COLOR = "#6f7885"
+TEXT_COLOR = "#1c2128"
+MUTED_COLOR = "#5a6270"
+BORDER_COLOR = "#c6ccd4"
+# Фон панели графика (--surface, белый). На единицу темнее белого: цвета
+# -- ключи DARK_COLORS, и белый уже занят фоном легенды (LEGEND_BG).
+SURFACE_COLOR = "#fffffe"
 # Цвета, которые matplotlib берёт сам: подписи легенды и общий заголовок
 # (чёрный), фон и рамка легенды.
 DEFAULT_TEXT = "#000000"
@@ -58,16 +60,17 @@ CAP = 3
 # цвета, записанные matplotlib в атрибутах style. Фон у SVG прозрачный,
 # его даёт панель .chart-wrap -- светлая или тёмная, как вся страница.
 DARK_COLORS = {
-    TEXT_COLOR: "#e7e1d6",
-    DEFAULT_TEXT: "#e7e1d6",
-    MUTED_COLOR: "#a1988a",
-    BORDER_COLOR: "#4a443a",
-    LEGEND_EDGE: "#4a443a",
-    LEGEND_BG: "#1b1814",
-    OK_COLOR: "#4a8ae0",
-    MEAN_COLOR: "#5b5448",
-    NEUTRAL_COLOR: "#7d7466",
-    SURFACE_COLOR: "#1b1814",
+    TEXT_COLOR: "#dfe3e9",
+    DEFAULT_TEXT: "#dfe3e9",
+    MUTED_COLOR: "#9aa3af",
+    BORDER_COLOR: "#3b434e",
+    LEGEND_EDGE: "#3b434e",
+    LEGEND_BG: "#161a20",
+    OK_COLOR: "#5b8def",
+    LIMIT_COLOR: "#ef8a3e",
+    MEAN_COLOR: "#4b5460",
+    NEUTRAL_COLOR: "#7c8592",
+    SURFACE_COLOR: "#161a20",
 }
 DARK_RULES = "".join(
     f'[style*="{prop}: {light}"] {{ {prop}: {dark} !important; }}'

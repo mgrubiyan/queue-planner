@@ -494,7 +494,6 @@
           element.animate({ opacity: [0, 1] },
                           { duration: 200, easing: "cubic-bezier(0.23, 1, 0.32, 1)" });
         }
-        hallsBox.classList.toggle("live__halls--two", halls.length > 1);
         seek.max = String(day.end);
         t = 0;
         note.textContent = `День ${day.day + 1} из ${day.days}. ` +

@@ -136,7 +136,8 @@
   </div>
 {% endmacro %}
 
-{% macro scenario_table(scenarios) %}
+{# pick -- id формы, к которой привязаны флажки строк (выбор для сравнения) #}
+{% macro scenario_table(scenarios, pick=none) %}
   <div class="table-wrap">
     {# table--cards: на телефоне каждая строка -- карточка с подписями
        (data-label), а не таблица, прокручиваемая вбок #}
@@ -156,18 +157,22 @@
         {# Подобранное расписание -- строкой сразу под своим исходным
            (scenarios.ScenarioList): сценарий и его подбор -- пара #}
         {% for s in scenarios if not scenarios.paired(s) %}
-          {{ scenario_row(s) }}
-          {% for p in scenarios.plans_of(s) %}{{ scenario_row(p, true) }}{% endfor %}
+          {{ scenario_row(s, false, pick) }}
+          {% for p in scenarios.plans_of(s) %}{{ scenario_row(p, true, pick) }}{% endfor %}
         {% endfor %}
       </tbody>
     </table>
   </div>
 {% endmacro %}
 
-{% macro scenario_row(s, paired=false) %}
+{% macro scenario_row(s, paired=false, pick=none) %}
           {% set run = s.latest %}
           <tr{% if paired %} class="row--pair"{% endif %}>
             <td class="name-cell">
+              {% if pick and run %}
+              <input class="pick" type="checkbox" name="ids" value="{{ s.id }}" form="{{ pick }}"
+                     aria-label="Сравнить: {{ 'подобранное расписание «' ~ s.name ~ '»' if paired else s.name }}">
+              {% endif %}
               {% if paired %}
               <a href="{{ url_for('main.detail', scenario_id=s.id) }}"><span class="row-pair">↳</span> подобранное расписание</a>
               {% else %}
