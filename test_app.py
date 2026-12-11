@@ -1169,6 +1169,17 @@ class AppTest(unittest.TestCase):
             r'base64,([^"]+)', page.get_data(as_text=True))[-1]).decode()
         self.assertIn(f"{date:%d.%m %H:%M} · Пункт", svg)
 
+    def test_scenario_charts_are_memoised(self):
+        # Расчёт не меняется: повторный показ страницы -- готовая картинка,
+        # а кэш не растёт без предела
+        import charts
+        first = charts.queue_chart([1.0] * 20, 9, 1)
+        self.assertIs(charts.queue_chart([1.0] * 20, 9, 1), first)
+        self.assertIsNot(charts.queue_chart([2.0] * 20, 9, 1), first)
+        for k in range(charts.MEMO_SIZE + 5):
+            charts.queue_chart([float(k)] * 20, 9, 1)
+        self.assertLessEqual(len(charts._memo_store), charts.MEMO_SIZE)
+
     def test_charts_follow_dark_theme(self):
         import charts
         svg = base64.b64decode(charts.queue_chart(

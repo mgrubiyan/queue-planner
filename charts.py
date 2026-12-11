@@ -10,9 +10,12 @@ base64 и вставляется в <img> без сохранения файло
 """
 import base64
 import io
+import json
 import textwrap
+import threading
 
-from functools import cache, lru_cache
+from collections import OrderedDict
+from functools import cache, lru_cache, wraps
 
 from matplotlib.colors import same_color
 from matplotlib.figure import Figure
@@ -134,6 +137,37 @@ def state_color(value: float, limit: float) -> str:
     return LIMIT_COLOR if value > limit else OK_COLOR
 
 
+# Графики страницы сценария: расчёт после сохранения не меняется (новый
+# расчёт -- новый Run), а три графика на слабом сервере рисуются около
+# секунды на каждый показ страницы. Готовая картинка запоминается по
+# аргументам; 24 последних -- несколько мегабайт.
+MEMO_SIZE = 24
+_memo_store = OrderedDict()
+_memo_lock = threading.Lock()
+
+
+def memo(draw):
+    """Запоминает картинку draw по аргументам (списки и словари -- через
+    JSON: lru_cache их не принимает). Запросы идут в несколько потоков,
+    поэтому кэш -- под блокировкой; рисование -- вне её."""
+    @wraps(draw)
+    def cached(*args, **kwargs):
+        key = (draw.__name__,
+               json.dumps([args, kwargs], sort_keys=True, default=str))
+        with _memo_lock:
+            if key in _memo_store:
+                _memo_store.move_to_end(key)
+                return _memo_store[key]
+        image = draw(*args, **kwargs)
+        with _memo_lock:
+            _memo_store[key] = image
+            while len(_memo_store) > MEMO_SIZE:
+                _memo_store.popitem(last=False)
+        return image
+    return cached
+
+
+@memo
 def hourly_chart(hourly: list, starts: list, limit: float,
                  errors: list | None = None, by_hour: bool = True) -> str:
     """Среднее и 95-й процентиль ожидания по интервалам + линия норматива.
@@ -197,6 +231,7 @@ def crop_tail(queue: list, hours: int, slot: int = 60) -> tuple[list, bool]:
     return queue[:end], len(queue) > end
 
 
+@memo
 def queue_chart(queue: list, open_hour: float, hours: int,
                 overtime: float = 0.0, slot: int = 60) -> str:
     """Средняя длина очереди в течение дня.
@@ -241,6 +276,7 @@ def queue_chart(queue: list, open_hour: float, hours: int,
     return _to_base64(fig)
 
 
+@memo
 def histogram_chart(histogram: dict, share_waiting: float):
     """Распределение времени ожидания (только тех, кто ждал); узкий,
     как queue_chart."""
