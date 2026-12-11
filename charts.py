@@ -295,10 +295,21 @@ def series_label(name: str, number: int, width: int = 30,
     return " " + label if label.startswith("_") else label
 
 
-def _cap(limit: float | None, highest: float) -> float | None:
-    """Потолок шкалы сравнения (CAP нормативов), если что-то выше него:
-    иначе перегрузка (десятки суток) прячет остальные столбики."""
-    return CAP * limit if limit and highest > CAP * limit else None
+def _cap(limit: float | None, peaks: list) -> float | None:
+    """Потолок шкалы сравнения, если что-то выше него: иначе перегрузка
+    (десятки суток) прячет остальные столбики. peaks -- наибольшее
+    значение каждого сценария.
+
+    Норматив общий -- потолок CAP нормативов. Нормативы разные (limit
+    None) -- мерить не по чему, и мерой служит второй по величине
+    сценарий: если худший выше него больше чем в CAP² раз, шкала идёт
+    до CAP его значений."""
+    highest = max(peaks)
+    if limit:
+        return CAP * limit if highest > CAP * limit else None
+    runner = sorted(peaks)[-2] if len(peaks) > 1 else 0
+    return (CAP * runner if runner > 0 and highest > CAP * CAP * runner
+            else None)
 
 
 def _mark_clipped(ax, k: int, top: float, value: float,
@@ -344,7 +355,7 @@ def _compare_hourly(names: tuple, starts: tuple, p95: tuple,
     labels = [text if i % step == 0 else ""
               for i, text in enumerate(tick_labels(list(starts)))]
     # Шкала -- не выше трёх нормативов, как столбики «По часам»
-    top = _cap(limit, max(map(max, p95)))
+    top = _cap(limit, [max(values) for values in p95])
     for i, (ax, name, values) in enumerate(zip(axes, names, p95)):
         colors = ([state_color(v, limit) for v in values]
                   if limit is not None else NEUTRAL_COLOR)
@@ -396,7 +407,7 @@ def compare_chart(names: list, p95: list, costs: list,
     left, right = fig.subplots(1, 2)
     y = range(len(names))
     # Шкала -- не дальше CAP нормативов, как на графике по часам
-    top = _cap(limit, max(p95))
+    top = _cap(limit, p95)
     shown = [min(v, top) for v in p95] if top else p95
     # Норматив у сценариев разный -- цвет по нему не определить
     colors = ([state_color(v, limit) for v in p95] if limit is not None

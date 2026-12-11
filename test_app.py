@@ -1139,6 +1139,25 @@ class AppTest(unittest.TestCase):
             [1, 500], 10)).decode("utf-8")
         self.assertIn("72 сут", svg)
 
+    def test_compare_caps_overload_with_mixed_limits(self):
+        # Нормативы разные: потолок -- по второму сценарию, иначе шкала
+        # до 72 суток прятала бы остальные полосы
+        import charts
+        self.assertEqual(charts._cap(None, [8, 103597.5]), 24)
+        self.assertEqual(charts._cap(None, [8, 103597.5, 30]), 90)
+        # Разброс обычный или сценарий один -- шкала без обрезки
+        self.assertIsNone(charts._cap(None, [8, 60]))
+        self.assertIsNone(charts._cap(None, [103597.5]))
+        self.assertIsNone(charts._cap(None, [0, 5]))
+        svg = base64.b64decode(charts.compare_chart(
+            ["Норма", "Перегрузка"], [8, 103597.5], [100, 200],
+            [1, 500])).decode("utf-8")
+        self.assertIn("72 сут", svg)
+        svg = base64.b64decode(charts.compare_hourly_chart(
+            ["Норма", "Перегрузка"], [540, 600],
+            [[4, 8], [5000, 103597.5]])).decode("utf-8")
+        self.assertIn("72 сут", svg)
+
     def test_compare_tells_same_names_apart(self):
         first = self.create(name="Пункт")
         second = self.create(name="Пункт", windows="3, 3, 3")
