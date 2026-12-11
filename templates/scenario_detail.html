@@ -29,7 +29,7 @@
     <a class="btn" href="{{ url_for('main.edit', scenario_id=scenario.id) }}">Изменить</a>
     <a class="btn" href="{{ url_for('main.create', copy=scenario.id) }}"
        title="Новый сценарий с теми же параметрами — чтобы изменить и сравнить">Копировать</a>
-    {# Подбор -- в панели «По часам», рядом с «Окна по Эрлангу» #}
+    {# Подбор -- в панели «По часам», рядом с «По Эрлангу» #}
     {% if plan and origin %}
     <a class="btn" href="{{ url_for('main.compare', ids=[origin.id, scenario.id]) }}"
        title="Исходный и подобранный сценарии на одном графике">Сравнить с исходным</a>
