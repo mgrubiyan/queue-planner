@@ -955,8 +955,8 @@ td.num { font-family: var(--mono); }
   .fold__btn:hover .fold__icon { color: var(--ink); }
 }
 /* Свёрнутый раздел: видна только строка с заголовком (раскрытый
-   проявляется -- fold.js) */
-.is-folded > :not(:has(.fold__btn)) { display: none; }
+   проявляется -- fold.js); на бумаге раскрыты все */
+@media screen { .is-folded > :not(:has(.fold__btn)) { display: none; } }
 section[id], h2[id] { scroll-margin-top: 16px; }
 /* Два столбца: главное шире, рядом -- то, что его объясняет; на узком
    экране -- друг под другом */
@@ -1502,3 +1502,22 @@ section[id], h2[id] { scroll-margin-top: 16px; }
   .nav { gap: 2px; }
   .nav a:not(.nav__new) { padding: 6px 7px; }
 }
+
+/* Печать: результаты без управления. Тема на бумаге всегда светлая,
+   свёрнутые разделы раскрыты (правило сворачивания -- только для
+   экрана), анимация «Живой день» и кнопки не печатаются; широкие
+   таблицы перед печатью ужимает print.js, графики светлеют -- theme.js */
+@media print {
+  /* Столбики, шкала и смены нарисованы фоном: без этого браузер
+     печатает только их контуры */
+  :root, :root[data-theme] { color-scheme: light; print-color-adjust: exact; }
+  body, .main { background: #fff; }
+  .main { padding: 0; }
+  .top, .skip-link, .footer, .flash--message, .actions, .seg, .live,
+  .fold__icon, .daychart__status, dialog,
+  a[href*="export.csv"] { display: none !important; }
+  .summary, .versus, .figures > div, .daychart__panel, .chart-wrap,
+  .card, tr, figure { break-inside: avoid; box-shadow: none; }
+  h1, h2, h3 { break-after: avoid; }
+}
+

@@ -27,6 +27,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
   <script src="{{ url_for('static', filename='busy.js') }}" defer></script>
   <script src="{{ url_for('static', filename='theme.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='print.js') }}" defer></script>
 </head>
 <body>
 <a class="skip-link" href="#main">Перейти к содержимому</a>
@@ -71,7 +72,7 @@
         {% for category, message in messages %}
           {% if category.startswith('undo:') %}
             {# Сообщение об удалении с кнопкой «Вернуть» (app.restore) #}
-            <div class="flash flash--success flash--undo">
+            <div class="flash flash--success flash--undo flash--message">
               <span>{{ message }}</span>
               <form method="post" action="{{ url_for('main.restore', scenario_id=category[5:]|int) }}">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -79,7 +80,7 @@
               </form>
             </div>
           {% else %}
-            <div class="flash flash--{{ category }}">{{ message }}</div>
+            <div class="flash flash--{{ category }} flash--message">{{ message }}</div>
           {% endif %}
         {% endfor %}
       {% endwith %}
