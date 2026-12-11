@@ -3,7 +3,8 @@
 Сам алгоритм -- в planner.py. Здесь то, что нужно веб-приложению:
 один подбор на сервер, передача хода подбора браузеру (Server-Sent
 Events), проверка, что исходный сценарий не изменился, и сохранение
-результата новым сценарием.
+результата новым сценарием -- парой к исходному (scenarios.pair_of):
+пока исходный не изменили, повторный подбор отдаёт уже сохранённый.
 """
 import json
 import queue
@@ -18,7 +19,7 @@ from models import Scenario, db
 from planner import plan_schedule
 from scenarios import (BUSY_CALC_MESSAGE, LIMIT_MESSAGE, calculate,
                        find_scenario, form_data, live_scenarios,
-                       planning_days, scenario_limit_reached)
+                       pair_of, planning_days, scenario_limit_reached)
 
 # Подбор занимает процессор на секунды. Одновременно идёт один подбор:
 # второй пользователь сразу получает объяснение, а сайт тем временем
@@ -27,6 +28,11 @@ PLANNER_SLOT = threading.BoundedSemaphore(1)
 BUSY_MESSAGE = ("Сервер сейчас подбирает расписание для другого "
                 "пользователя. Попробуйте через минуту.")
 PLAN_SUFFIX = " (подобранное расписание)"
+# Проверка «пары ещё нет» и сохранение -- под одной блокировкой: слот
+# подбора освобождается раньше сохранения (оно считает расчёт секунды),
+# и второй подбор того же сценария иначе сохранил бы вторую пару.
+# Процесс на сервере один, поэтому блокировки в памяти достаточно.
+SAVE_LOCK = threading.Lock()
 
 
 class PlanRejected(Exception):
@@ -40,10 +46,14 @@ class PlanRejected(Exception):
 def plan_now(source: Scenario) -> Scenario:
     """Подбор целиком внутри запроса (обычная отправка формы).
 
-    Возвращает сохранённый подобранный сценарий. Если сервер занят другим
+    Возвращает сохранённый подобранный сценарий -- уже имеющийся, если
+    этот сценарий с тех пор не меняли. Если сервер занят другим
     подбором или исходный сценарий за это время изменили, поднимает
     PlanRejected с объяснением.
     """
+    existing = pair_of(source)
+    if existing is not None:
+        return existing
     if not PLANNER_SLOT.acquire(blocking=False):
         raise PlanRejected(BUSY_MESSAGE)
     try:
@@ -63,7 +73,10 @@ def plan_now(source: Scenario) -> Scenario:
     if problem:
         raise PlanRejected(problem,
                            source_gone=source_gone(current, created_at))
-    return save_plan(current, plan, time.perf_counter() - started)
+    with SAVE_LOCK:
+        # Пока шёл подбор, пару мог сохранить другой запрос
+        return pair_of(current) or save_plan(
+            current, plan, time.perf_counter() - started)
 
 
 def planner_args(source: Scenario) -> dict:
@@ -155,6 +168,14 @@ def stream_plan(source: Scenario) -> Response:
     останавливается на следующем сообщении: процессор не тратится
     на расчёт, результат которого никто не увидит.
     """
+    # Готовый результат окно показывает панелью «По часам» исходного
+    # сценария: подобранное -- поверх текущего, на одной странице
+    shown = url_for("main.detail", scenario_id=source.id, show="plan",
+                    _anchor="hours")
+    if pair_of(source) is not None:
+        # Уже подобрано для этого расчёта: повторять подбор незачем
+        return Response(sse("done", {"url": shown}),
+                        mimetype="text/event-stream")
     events = queue.Queue()
     stop = threading.Event()
     args = planner_args(source)
@@ -225,9 +246,11 @@ def stream_plan(source: Scenario) -> Response:
             if problem:
                 yield sse("failed", {"message": problem})
                 return
-            result = save_plan(current, value, time.perf_counter() - started)
-            yield sse("done", {"url": url_for("main.detail",
-                                              scenario_id=result.id)})
+            with SAVE_LOCK:
+                # Пока шёл подбор, пару мог сохранить другой запрос
+                if pair_of(current) is None:
+                    save_plan(current, value, time.perf_counter() - started)
+            yield sse("done", {"url": shown})
         except ServiceUnavailable:
             # calculate() не дождался очереди расчётов: это занятость,
             # а не ошибка, -- без трейсбека в логе и с понятным текстом

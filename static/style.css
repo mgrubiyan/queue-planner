@@ -284,8 +284,9 @@ h3 { color: var(--ink); }
 .btn--danger { color: var(--bad-text); }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .btn:disabled:active { transform: none; }
-/* «Как сейчас» в «По часам», когда окна и так текущие (sandbox.js) */
-.btn[data-role="reset"][aria-disabled="true"] { opacity: 0.5; cursor: default; transform: none; }
+/* «Как сейчас» и «Подобранное» в «По часам», когда эти окна уже
+   на графике (sandbox.js) */
+.btn:is([data-role="reset"], [data-role="pair"])[aria-disabled="true"] { opacity: 0.5; cursor: default; transform: none; }
 /* hover только для мыши: на телефоне он «залипает» после касания */
 @media (hover: hover) and (pointer: fine) {
   /* У недоступной кнопки hover нет: она не должна казаться нажимаемой */
@@ -531,6 +532,9 @@ h3 { color: var(--ink); }
    телефоне обычные названия рвались бы посреди слова */
 .name-cell { min-width: 10em; }
 .name-cell > a { overflow-wrap: anywhere; }
+/* Подобранное расписание -- строкой под своим исходным (scenario_table) */
+.row--pair .name-cell { padding-left: 32px; }
+.row-pair { color: var(--muted); }
 .good { color: var(--ok); }
 .bad { color: var(--bad-text); font-weight: 600; }
 

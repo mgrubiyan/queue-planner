@@ -153,11 +153,26 @@
         </tr>
       </thead>
       <tbody>
-        {% for s in scenarios %}
+        {# Подобранное расписание -- строкой сразу под своим исходным
+           (scenarios.ScenarioList): сценарий и его подбор -- пара #}
+        {% for s in scenarios if not scenarios.paired(s) %}
+          {{ scenario_row(s) }}
+          {% for p in scenarios.plans_of(s) %}{{ scenario_row(p, true) }}{% endfor %}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% endmacro %}
+
+{% macro scenario_row(s, paired=false) %}
           {% set run = s.latest %}
-          <tr>
+          <tr{% if paired %} class="row--pair"{% endif %}>
             <td class="name-cell">
+              {% if paired %}
+              <a href="{{ url_for('main.detail', scenario_id=s.id) }}"><span class="row-pair">↳</span> подобранное расписание</a>
+              {% else %}
               <a href="{{ url_for('main.detail', scenario_id=s.id) }}">{{ s.name }}</a>
+              {% endif %}
               {# Одинаковые названия (демо, копии) различаются датой #}
               <span class="row-meta">{{ s.created_at.strftime('%d.%m.%Y %H:%M') }}</span>
             </td>
@@ -171,8 +186,4 @@
             <td class="num" data-label="Оплачено, ч">{{ run.paid_hours|num if run else s.paid_hours|hours }}</td>
             <td class="nowrap" data-label="Часы работы">{{ s.time_range }}</td>
           </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
 {% endmacro %}

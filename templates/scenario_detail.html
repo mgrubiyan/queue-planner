@@ -7,6 +7,9 @@
 
 {% block content %}
 {% set plan = scenario.plan_source %}
+{# Пара «сценарий -- подобранное расписание» (explain.plan_origin): у
+   подобранного origin -- исходный, у исходного -- его подобранное #}
+{% set pair = none if plan else origin %}
 {% set units_dat = 'часам' if scenario.hourly else 'интервалам' %}
 <div class="page-head">
   <div>
@@ -18,21 +21,13 @@
     <a class="btn" href="{{ url_for('main.edit', scenario_id=scenario.id) }}">Изменить</a>
     <a class="btn" href="{{ url_for('main.create', copy=scenario.id) }}"
        title="Новый сценарий с теми же параметрами — чтобы изменить и сравнить">Копировать</a>
-    {# Неизменённое подобранное расписание подбирать заново незачем:
-       получилась бы точная копия (см. optimize в app.py). #}
-    {% if not plan %}
-    {# data-plan: static/planner.js показывает ход подбора в окне;
-       без JavaScript форма отправляется обычным образом #}
-    <form method="post" action="{{ url_for('main.optimize', scenario_id=scenario.id) }}"
-          data-busy="Подбираю расписание…" data-plan="plan-dialog">
-      {{ action_form.csrf_token }}
-      <button class="btn btn--primary" type="submit"
-              title="Создаёт новый сценарий с подобранным расписанием">Подобрать расписание</button>
-    </form>
-    {% endif %}
-    {% if origin %}
+    {# Подбор -- в панели «По часам», рядом с «Окна по Эрлангу» #}
+    {% if plan and origin %}
     <a class="btn" href="{{ url_for('main.compare', ids=[origin.id, scenario.id]) }}"
        title="Исходный и подобранный сценарии на одном графике">Сравнить с исходным</a>
+    {% elif pair %}
+    <a class="btn" href="{{ url_for('main.compare', ids=[scenario.id, pair.id]) }}"
+       title="Этот сценарий и его подобранное расписание на одном графике">Сравнить с подобранным</a>
     {% endif %}
     {# tojson экранирует кавычки, поэтому любое название безопасно в JS #}
     {# data-busy: двойной клик не отправит удаление второй раз (второй
@@ -113,7 +108,10 @@
           (±&nbsp;{{ minutes(run.worst_hour_ci, scale=worst) }}) — результат на границе
           норматива.
         {% endif %}
-        {% if not (ok or plan) %}Нажмите «Подобрать расписание».{% endif %}
+        {% if not (ok or plan) %}{% if pair %}Подобранное расписание
+        уже есть: <a href="#hours">«По {{ units_dat }}»</a>, кнопка
+        «Подобранное».{% else %}Подобрать расписание — в разделе
+        <a href="#hours">«По {{ units_dat }}»</a>.{% endif %}{% endif %}
       </p>
     {% endif %}
     <div class="gauge" aria-hidden="true">
@@ -206,7 +204,19 @@
            data-top="{{ top }}"
            data-days="{{ scenario.days }}"
            data-cost="{{ run.cost_per_day }}"
-           data-p95='{{ p95s|tojson }}'>
+           data-p95='{{ p95s|tojson }}'
+           {# Подобранное расписание: sandbox.js показывает его поверх
+              текущего без запроса к серверу; ?show=plan -- сразу (так
+              окно подбора возвращает на эту страницу) #}
+           {% if pair and pair.latest %}
+           {% set snapshot = pair.plan_source %}
+           data-pair='{{ {"windows": pair.windows,
+                          "p95": pair.latest.details.hourly|map(attribute="p95_wait")|list,
+                          "cost": pair.latest.cost_per_day, "days": pair.days,
+                          "evaluations": snapshot.evaluations,
+                          "shortage": snapshot.shortage,
+                          "show": request.args.get("show") == "plan"}|tojson }}'
+           {% endif %}>
     {# Заголовок -- над карточкой, как у остальных разделов #}
     <div class="daychart__title">
       <h2 class="sec" id="hours-title">По {{ units_dat }}</h2>
@@ -306,12 +316,29 @@
         <a href="{{ url_for('main.export', scenario_id=scenario.id) }}" download>Скачать таблицу (CSV для Excel)</a>
       </div>
       <p class="daychart__status" data-role="status" aria-live="polite" data-js hidden></p>
-      <div class="actions" data-js hidden>
-        <button class="btn" type="button" data-role="reset" aria-disabled="true">Как сейчас</button>
-        <button class="btn" type="button" data-role="erlang"
+      <div class="actions">
+        <button class="btn" type="button" data-role="reset" aria-disabled="true" data-js hidden>Как сейчас</button>
+        <button class="btn" type="button" data-role="erlang" data-js hidden
                 title="В каждом интервале — наименьшее число окон, при котором норматив выполнен по формуле">Окна по Эрлангу</button>
-        <button class="btn btn--primary" type="button" data-role="live">Показать в живом дне</button>
-        <a class="btn" data-role="save" href="{{ url_for('main.create', copy=scenario.id) }}"
+        {# Рядом с формулой -- подбор имитацией. Он сохраняется парой
+           к сценарию и до его изменения не повторяется: дальше кнопка
+           показывает готовый результат (без JS -- его страницу). Для
+           неизменённого подобранного подбор дал бы точную копию. #}
+        {% if pair %}
+        <a class="btn btn--primary" data-role="pair" href="{{ url_for('main.detail', scenario_id=pair.id) }}"
+           title="Подобранное расписание этого сценария — поверх текущего">Подобранное</a>
+        {% elif not plan %}
+        {# data-plan: static/planner.js показывает ход подбора в окне;
+           без JavaScript форма отправляется обычным образом #}
+        <form method="post" action="{{ url_for('main.optimize', scenario_id=scenario.id) }}"
+              data-busy="Подбираю расписание…" data-plan="plan-dialog">
+          {{ action_form.csrf_token }}
+          <button class="btn btn--primary" type="submit"
+                  title="Наименьшие затраты, при которых норматив выполнен в каждом интервале; проверка имитацией">Подобрать расписание</button>
+        </form>
+        {% endif %}
+        <button class="btn" type="button" data-role="live" data-js hidden>Показать в живом дне</button>
+        <a class="btn" data-role="save" href="{{ url_for('main.create', copy=scenario.id) }}" data-js hidden
            title="Откроется форма нового сценария с этими окнами">Сохранить как новый сценарий</a>
       </div>
     </div>
@@ -387,8 +414,8 @@
                aria-labelledby="live-title" hidden>
         <h3 id="live-title">Живой день</h3>
         <p class="lead">
-          {# Второй вариант показывает live.js, когда в зал «Ваш вариант» пришло
-             расписание с ползунков «По часам» #}
+          {# Второй зал показывает live.js, когда пришло расписание из панели
+             «По часам»: с ползунков («Ваш вариант») или подобранное #}
           <span data-role="lead-default">
           {% if changes %}
             Один и тот же день при исходном и подобранном расписании: те же клиенты
@@ -399,8 +426,9 @@
           {% endif %}
           </span>
           <span data-role="lead-trial" hidden>
-            Текущее расписание и ваш вариант с ползунков на одних и тех же клиентах
-            (метод общих случайных чисел): разница между залами вызвана только расписанием.
+            Текущее расписание и вариант из «По {{ units_dat }}» (свой или подобранный)
+            на одних и тех же клиентах (метод общих случайных чисел): разница между
+            залами вызвана только расписанием.
           </span>
           Точки — клиенты; оранжевые ждут дольше норматива ({{ limit|num }}&nbsp;мин).
           Пунктирное окно закрылось по расписанию и дослуживает своего клиента.

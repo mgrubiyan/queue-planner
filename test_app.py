@@ -919,11 +919,15 @@ class AppTest(unittest.TestCase):
         self.assertIn("event: progress", text)
         self.assertIn('"step": 5', text)
         self.assertNotIn("event: failed", text)
-        done = re.search(r'event: done\ndata: \{"url": "/scenarios/(\d+)"\}',
-                         text)
-        self.assertIsNotNone(done)
-        page = self.client.get(f"/scenarios/{done.group(1)}")
-        text = page.get_data(as_text=True)
+        # Готовое подобранное окно показывает на странице исходного:
+        # в панели «По часам», поверх текущего расписания
+        url = f"/scenarios/{source_id}?show=plan#hours"
+        self.assertIn(f'event: done\ndata: {{"url": "{url}"}}', text)
+        page = self.client.get(url).get_data(as_text=True)
+        self.assertIn('"show": true', page)
+        plan_id = int(re.search(r'data-role="pair" href="/scenarios/(\d+)"',
+                                page).group(1))
+        text = self.client.get(f"/scenarios/{plan_id}").get_data(as_text=True)
         self.assertIn("Что изменил подбор", text)
         self.assertIn("Подбор занял", text)
 
@@ -995,6 +999,62 @@ class AppTest(unittest.TestCase):
         self.assertIn("уже подобрано", live.get_data(as_text=True))
         with self.app.app_context():
             self.assertEqual(db.session.query(Scenario).count(), count)
+
+    def test_plan_is_kept_as_pair(self):
+        # Подбор сохраняется парой к сценарию: пока сценарий не изменили,
+        # повторный подбор отдаёт тот же результат, а не новую копию
+        source_id = self.create(windows="1, 1, 1")
+        first = self.client.post(f"/scenarios/{source_id}/optimize")
+        plan_id = int(first.headers["Location"].rsplit("/", 1)[-1])
+        with self.app.app_context():
+            count = db.session.query(Scenario).count()
+        again = self.client.post(f"/scenarios/{source_id}/optimize")
+        self.assertEqual(again.headers["Location"], f"/scenarios/{plan_id}")
+        live = self.client.post(f"/scenarios/{source_id}/optimize",
+                                headers={"Accept": "text/event-stream"})
+        text = live.get_data(as_text=True)
+        self.assertNotIn("event: progress", text)
+        self.assertIn(f"/scenarios/{source_id}?show=plan#hours", text)
+        with self.app.app_context():
+            self.assertEqual(db.session.query(Scenario).count(), count)
+
+        # Страница исходного: вместо подбора -- подобранное и сравнение
+        page = self.client.get(f"/scenarios/{source_id}").text
+        self.assertIn(f'data-role="pair" href="/scenarios/{plan_id}"', page)
+        self.assertIn("data-pair=", page)
+        self.assertIn(f'href="/compare?ids={source_id}&amp;ids={plan_id}"',
+                      page)
+        self.assertIn("Сравнить с подобранным", page)
+        self.assertNotIn(f'action="/scenarios/{source_id}/optimize"', page)
+
+        # Список: подобранное -- строкой сразу под исходным
+        rows = self.client.get("/scenarios").get_data(as_text=True)
+        source_at = rows.index(f'href="/scenarios/{source_id}"')
+        pair_at = rows.index(f'href="/scenarios/{plan_id}"')
+        self.assertLess(source_at, pair_at)
+        self.assertIn('class="row--pair"', rows[source_at:pair_at])
+
+        # «Живой день»: подобранное с ползунков -- зал «Подобранное»
+        with self.app.app_context():
+            windows = db.session.get(Scenario, plan_id).windows
+        halls = self.client.get(
+            f"/scenarios/{source_id}/day.json?windows="
+            + ",".join(map(str, windows))).json["halls"]
+        self.assertEqual([h["title"] for h in halls],
+                         ["Сейчас", "Подобранное"])
+
+        # Сценарий изменили -- пара распалась: подбор снова доступен,
+        # а прежнее подобранное в списке -- отдельной строкой
+        self.client.post(f"/scenarios/{source_id}/edit",
+                         data={**VALID, "windows": "2, 2, 2"})
+        page = self.client.get(f"/scenarios/{source_id}").text
+        self.assertIn(f'action="/scenarios/{source_id}/optimize"', page)
+        self.assertNotIn('data-role="pair"', page)
+        self.assertNotIn("Сравнить с подобранным", page)
+        rows = self.client.get("/scenarios").get_data(as_text=True)
+        self.assertNotIn('class="row--pair"', rows)
+        third = self.client.post(f"/scenarios/{source_id}/optimize")
+        self.assertNotEqual(third.headers["Location"], f"/scenarios/{plan_id}")
 
     def test_replan_after_edit_keeps_single_suffix(self):
         source_id = self.create(windows="1, 1, 1")
