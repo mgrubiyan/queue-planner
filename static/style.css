@@ -1477,9 +1477,16 @@ section[id], h2[id] { scroll-margin-top: 16px; }
 
 /* Совсем узкий экран (320–400 px) */
 @media (max-width: 400px) {
-  /* Пункты меню переносятся на вторую строку, а не уходят за край */
+  /* Пункты меню переносятся на вторую строку, а не уходят за край;
+     «Новый сценарий» -- один значок «+» (подпись остаётся именем
+     ссылки), чтобы меню уместилось в строку и не занимало третью */
   .nav { flex-wrap: wrap; overflow-x: visible; }
   .nav a { min-height: 36px; padding: 6px 10px; }
+  .nav a.nav__new { width: 36px; padding: 0; justify-content: center; border-radius: 50%; }
+  .nav__new .nav__label {
+    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+    overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
+  }
   /* Редактор по часам: строка целиком, вместе с «Нагрузкой», без прокрутки */
   .hours__time { width: 40px; font-size: 13px; }
   .hours__input { width: 48px; }
@@ -1488,4 +1495,10 @@ section[id], h2[id] { scroll-margin-top: 16px; }
   .load { padding: 4px 4px; font-size: 11px; }
   .hours__flow, .hours__win { gap: 4px; }
   .hours__table thead th { white-space: normal; overflow-wrap: anywhere; }
+}
+
+/* 320 px: пункты чуть плотнее, иначе «+» уходит на вторую строку */
+@media (max-width: 340px) {
+  .nav { gap: 2px; }
+  .nav a:not(.nav__new) { padding: 6px 7px; }
 }
