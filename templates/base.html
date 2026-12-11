@@ -34,7 +34,7 @@
 {% macro nav_link(endpoints, label, extra='') -%}
   {%- set current = request.endpoint in endpoints -%}
   <a href="{{ url_for(endpoints[0]) }}" class="{{ extra }}{{ ' active' if current }}"
-     {%- if current %} aria-current="page"{% endif %}>{{ caller() }}{{ label }}</a>
+     {%- if current %} aria-current="page"{% endif %}>{{ caller() }}<span class="nav__label">{{ label }}</span></a>
 {%- endmacro %}
 {# Шапка: название, разделы, тема. На узком экране разделы уходят
    второй строкой (style.css, .top) #}
