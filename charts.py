@@ -15,7 +15,7 @@ import textwrap
 import threading
 
 from collections import OrderedDict
-from functools import cache, lru_cache, wraps
+from functools import cache, wraps
 
 from matplotlib.colors import same_color
 from matplotlib.figure import Figure
@@ -359,6 +359,7 @@ def _mark_clipped(ax, k: int, top: float, value: float,
         ax.text(top, k, " " + label, ha="left", va="center", **text)
 
 
+@memo
 def compare_hourly_chart(names: list, starts: list, p95: list,
                          limits: list | None = None) -> str:
     """95-й процентиль ожидания по часам для нескольких сценариев с
@@ -366,16 +367,11 @@ def compare_hourly_chart(names: list, starts: list, p95: list,
     на общей шкале (линии на одном графике сливались, а одинаковые
     закрывали друг друга). Столбик -- выполнен ли норматив сценария
     в этот час; limits -- норматив каждого сценария (пусто -- столбики
-    нейтральные). starts -- начало интервалов (минуты от полуночи)."""
-    return _compare_hourly(tuple(names), tuple(starts),
-                           tuple(map(tuple, p95)), tuple(limits or ()))
+    нейтральные). starts -- начало интервалов (минуты от полуночи).
 
-
-# Расчёты не меняются, а график на 12 сценариев рисуется ~0,3 с и
-# занимает десятки МБ: повторный показ того же сравнения -- из кэша
-@lru_cache(maxsize=8)
-def _compare_hourly(names: tuple, starts: tuple, p95: tuple,
-                    limits: tuple) -> str:
+    Расчёты не меняются, а график на 12 сценариев рисуется ~0,3 с:
+    повторный показ того же сравнения -- из кэша (memo)."""
+    limits = limits or []
     count = len(names)
     cols = 2 if count in (2, 4) else min(count, 3)
     rows = -(-count // cols)
@@ -428,6 +424,7 @@ def _compare_hourly(names: tuple, starts: tuple, p95: tuple,
     return _to_base64(fig)
 
 
+@memo
 def compare_chart(names: list, p95: list, costs: list,
                   errors: list | None = None,
                   limits: list | None = None) -> str:
