@@ -468,8 +468,8 @@ def compare():
     chosen.reverse()
     image = hourly = None
     if chosen:
-        limits = {s.wait_limit for s in chosen}
-        limit = limits.pop() if len(limits) == 1 else None
+        # Норматив у каждого свой: по нему цвет и потолок шкалы
+        limits = [s.wait_limit for s in chosen]
         # Одинаковые названия (копии демо) различаются датой, как в таблице
         names = [s.name for s in chosen]
         names = [f"{s.created_at:%d.%m %H:%M} · {s.name}"
@@ -477,14 +477,14 @@ def compare():
         image = charts.compare_chart(
             names, [s.latest.worst_hourly_p95 for s in chosen],
             [s.latest.cost_per_day for s in chosen],
-            [s.latest.worst_hour_ci for s in chosen], limit)
+            [s.latest.worst_hour_ci for s in chosen], limits)
         # По часам -- только если часы работы и шаг у всех одинаковые
         if len(chosen) > 1 and len({(s.slot, tuple(s.slot_starts))
                                     for s in chosen}) == 1:
             hourly = charts.compare_hourly_chart(
                 names, chosen[0].slot_starts,
                 [[h["p95_wait"] for h in s.latest.details["hourly"]]
-                 for s in chosen], limit)
+                 for s in chosen], limits)
     return render_template("compare.html", scenarios=scenarios,
                            chosen=chosen, chosen_ids=chosen_ids,
                            image=image, hourly=hourly, too_many=too_many,
