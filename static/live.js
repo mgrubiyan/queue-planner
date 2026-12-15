@@ -105,6 +105,9 @@
     }
 
     openAt(t) {
+      // После закрытия окна последнего интервала дослуживают очередь;
+      // когда последний клиент ушёл, они закрыты
+      if (t >= this.day.length && t >= (this.ends.at(-1) ?? 0)) return 0;
       const k = Math.min(Math.floor(t / this.day.slot),
                          this.windows.length - 1);
       return this.windows[Math.max(k, 0)];
