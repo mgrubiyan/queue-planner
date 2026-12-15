@@ -105,6 +105,15 @@
     }
 
     openAt(t) {
+      // После закрытия окна последнего интервала дослуживают очередь;
+      // когда она разошлась, окна закрыты (окно с клиентом draw рисует
+      // пунктиром: дослуживает своего)
+      if (t >= this.day.length) {
+        const c = this.customers;
+        const waiting = upperBound(c.length, (i) => c[i][0], t) -
+          upperBound(c.length, (i) => c[i][1], t);
+        if (waiting === 0) return 0;
+      }
       const k = Math.min(Math.floor(t / this.day.slot),
                          this.windows.length - 1);
       return this.windows[Math.max(k, 0)];
